@@ -161,6 +161,7 @@ var FB = (function(){
 
   // ---- 乱数（位置から決まる） ----
   function hash(x, y, s){ var n = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; n = n ^ (n >>> 16); return ((n >>> 0) / 4294967295) * 2 - 1; }
+  function N01(x, y, s){ return 0.5 + 0.5 * vnoise(x, y, s); }
   function vnoise(x, y, s){ var x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); var a = hash(x0, y0, s), b = hash(x0 + 1, y0, s), c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s); return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy; }
 
   // ---- 光の色：光の色のまま(src)／白／暖色／寒色／色を選ぶ(hue)／ランダム(rand)／虹(rainbow) ----
@@ -520,8 +521,12 @@ var FB = (function(){
             else if (pM === 'src'){ spr += sampleMap(Mp.prism.R, pu, pv) * 2 * fw_; spg += sampleMap(Mp.prism.G, pu, pv) * 2 * fw_; spb += sampleMap(Mp.prism.B, pu, pv) * 2 * fw_; }
             else { var pe2 = sampleMap(Mp.prism.E, pu, pv) * fw_, pt_ = TC(pFix, pM, P.pH, pu, pv); spr += pe2 * pt_[0]; spg += pe2 * pt_[1]; spb += pe2 * pt_[2]; } }
           ar += spr / 7 * pr; ag += spg / 7 * pr; ab += spb / 7 * pr; }
-        if (leak > 0){ var qx2 = (nx - lx) * asp, qy2 = ny - ly, d2 = (qx2 * qx2 + qy2 * qy2) / (sp * sp), I = Math.exp(-d2 * 2);
-          if (I > 0.002){ I *= 0.65 + 0.35 * vnoise(nx * 1.6 + 7, ny * 1.6 + 3, seed + 11); var core = I * I; ar += leak * I; ag += leak * I * (cEg + (0.9 - cEg) * core); ab += leak * I * (cEb + (0.55 - cEb) * core); } }
+        if (leak > 0){ /* 光漏れ：縁から帯状に入る（丸い形は作らない）。縁からの距離で減り、縁に沿っては長くゆるやかに変わる */
+          var I = 0, lkWv = Math.pow(Math.abs(lx), 6), lkWh = Math.pow(Math.abs(ly), 6);
+          if (lkWv > 0.01){ var lkDv = (1 - nx * (lx < 0 ? -1 : 1)) * asp, lkSv = (ny - ly) / (sp * 1.9), lkBw = sp * 0.32 * (0.6 + 0.8 * N01(ny * 2.2 + 5, 1.3, seed + 17)); I += lkWv * Math.exp(-lkDv / lkBw) * Math.exp(-lkSv * lkSv) * (0.55 + 0.45 * N01(ny * 3.1 + 1, 0.7, seed + 23)); }
+          if (lkWh > 0.01){ var lkDh = 1 - ny * (ly < 0 ? -1 : 1), lkSh = (nx - lx) * asp / (sp * 1.9), lkBh = sp * 0.32 * (0.6 + 0.8 * N01(nx * 2.2 + 9, 2.1, seed + 29)); I += lkWh * Math.exp(-lkDh / lkBh) * Math.exp(-lkSh * lkSh) * (0.55 + 0.45 * N01(nx * 3.1 + 4, 1.9, seed + 31)); }
+          I = Math.min(I, 1.4);
+          if (I > 0.002){ var core = I * I; ar += leak * I; ag += leak * I * (cEg + (0.9 - cEg) * core); ab += leak * I * (cEb + (0.55 - cEb) * core); } }
         if (edge > 0){ var de = Math.min(X, W - 1 - X, Y, H - 1 - Y) / L, band = Math.exp(-de / 0.014);
           if (band > 0.003){ band *= 0.45 + 0.55 * (0.5 + 0.5 * vnoise(X / L * 9, Y / L * 9, seed + 23)); ar += edge * band; ag += edge * band * 0.42; ab += edge * band * 0.14; } }
         if (ar > 0 || ag > 0 || ab > 0){ r = 1 - (1 - Math.min(r, 1)) * Math.exp(-ar); g = 1 - (1 - Math.min(g, 1)) * Math.exp(-ag); b = 1 - (1 - Math.min(b, 1)) * Math.exp(-ab); }
@@ -612,13 +617,11 @@ var GROUPS = [
   { key:'glow', basic:4, segTop:1, seg:['glS', [['bloom','ブルーム'], ['diff','拡散'], ['hal','ハレーション'], ['motion','モーション'], ['streak','ストリーク']]], col:['glCm','glH','src,white,warm,cool,hue,rand'], title:'光彩', sub:'明るい所から光がにじむ（白飛びしていない明るい所も光る）', sl:[['glA','光彩','なし','強い'],['glR','範囲','明るい所だけ','広く'],['glP','スプレッド','狭い','広い'],['glRed','縁の赤いにじみ','なし','強い'],['glW','暖かさ','寒色','暖色'],['glAng','流れる向き（モーション・ストリーク）','横','縦']], note:'ブルーム：明るい所がやわらかく光る。拡散：芯を残して全体を柔らかくぼかし、色の濃いにじみを重ねる（ソフトフォーカス）。ハレーション：明るい縁が黄〜赤ににじむ。モーション・ストリーク：明るい所が流れる（向きは詳しく調整で）。縁の赤いにじみは、どのスタイルにも重ねられます（フィルムのハレーション）。' },
   { key:'grain', basic:2, title:'フィルム粒子', sub:'明るさで量が変わる、色ムラのある粒', sl:[['gA','量','なし','多い'],['gS','大きさ','細かい','粗い'],['gC','色の粒','白黒の粒','色ムラ'],['gD','暗部の粒','控えめ','ざらつく']], note:'中間の明るさで一番強く、白に近い所では弱くなります。等倍（ダブルタップ）で確認するのがおすすめです。' },
   { key:'lens', basic:2, title:'レンズ', sub:'四隅の甘さ・周辺の落ち・色ずれ', sl:[['lSoft','周辺の甘さ','シャープ','甘い'],['lVig','周辺減光','なし','暗く'],['lCA','色ずれ','なし','強い']], note:'古いコンパクトカメラや写ルンですのような、中心はしっかり、四隅だけ柔らかい写りです。' },
-  { key:'leak', basic:2, title:'光漏れ・フィルムの端', sub:'端から入る橙の光と、縁の焼け', sl:[['kA','光漏れ','なし','強い'],['kP','位置','左上','一周'],['kS','広がり','小さい','大きい'],['kH','色','赤','黄'],['kE','フィルムの端の焼け','なし','強い']], note:'偶然の味なので、写真ごとに位置を変えるのがおすすめです。', extra:true },
+  { key:'leak', basic:2, title:'光漏れ・フィルムの端', sub:'縁から帯状に入る橙の光と、縁の焼け', sl:[['kA','光漏れ','なし','強い'],['kP','位置','左上','一周'],['kS','広がり','小さい','大きい'],['kH','色','赤','黄'],['kE','フィルムの端の焼け','なし','強い']], note:'偶然の味なので、写真ごとに位置を変えるのがおすすめです。', extra:true },
   { key:'dust', keepOn:1, basic:2, seg:['duM', [['white','白（ネガ）'], ['dark','黒（リバーサル）']]], title:'ゴミ', sub:'スキャンしたフィルムに付いた小さなゴミ（オプション）', sl:[['duA','量','少ない','多い'],['duS','濃さ','薄い','濃い']], note:'ネガをスキャンするとゴミは白く、リバーサルでは黒く写ります。位置は写真ごとに決まっています。毛や傷などの質感は、ゴミのテクスチャ画像を「多重露光・残像」の別の写真として重ねると自然です（重ね方は「明」か「加算」、黒地に白いゴミのテクスチャを使います）。' },
   { sect:'光を足す' },
-  { key:'orb', man:1, basic:2, col:['oCm','oH','src,white,warm,cool,hue,rand'], title:'光の玉', sub:'白く溶ける大きな光の玉', sl:[['oA','強さ','弱い','強い'],['oS','大きさ','小さい','大きい'],['oX','位置 左右','左','右'],['oY','位置 上下','上','下'],['oSo','柔らかさ','くっきり','柔らかい'],['oC','芯の白さ','なし','白く飛ぶ']], note:'光として足すので、暗い所でははっきり、明るい所では溶けます。' },
   { key:'cross', man:1, basic:5, segTop:1, seg:['cDet', [['refl','反射・きらめき'], ['all','光源も']]], col:['cCm','cH','src,white,warm,cool,hue,rand,rainbow'], title:'クロス', sub:'反射やきらめきの点から伸びる光の筋', sl:[['cA','強さ','弱い','強い'],['cP','筋が出る光','強い光だけ','弱い光まで'],['cL','長さ','短い','長い'],['cW','太さ','細い','太い'],['cS','滲み','くっきり','にじむ'],['cB','面の光','点の光だけ','窓や水面も'],['cRn','虹色','白い筋','先ほど色が分かれる'],['cTi','光源の色を残す','白い筋','光の色'],['cN','本数','4本','8本'],['cR','角度','0°','90°'],['cT','光る明るさ','暗めから','強い光だけ']], note:'反射・きらめき：水面・ガラス・金属・水滴などの小さく飛び抜けて明るい点に筋を出します。光源も：街灯や看板など光そのものも選びます。筋が出る光：強い光ほど長く濃く、弱い光ほど短く薄く消えていきます。太さ・滲み：筋の太さと、芯のまわりのにじみ。面の光：窓や水面のように大きさのある光は、その幅のままやわらかい筋になります（下げると点の光だけ）。虹色：筋の先ほど色が分かれます。光源の色を残す：下げると白い筋、上げると光の色の筋。' },
   { key:'ray', man:1, basic:2, seg:['rPos', [['auto','光源に合わせる'], ['man','位置を指定']]], col:['rCm','rH','src,white,warm,cool,hue,rand'], title:'光の筋（光芒）', sub:'明るい所から差し込む光の帯', sl:[['rA','強さ','弱い','強い'],['rL','長さ','短い','長い'],['rX','光源 左右','左','右'],['rY','光源 上下','上','下'],['rT','光る明るさ','暗めから','強い光だけ']], note:'光源に合わせる：写真の中で一番強い光から放射状に伸びます。位置を指定：「詳しく調整」の光源 左右・上下で決めた所から伸びます。' },
-  { key:'prism', man:1, basic:3, col:['pCm','pH','src,rainbow,white,warm,cool,hue'], title:'プリズムの映り込み', sub:'明るい所の像がずれて、虹のように分かれて重なる', sl:[['pA','強さ','弱い','強い'],['pR','向き','右','一周'],['pD','ずれ幅','近く','遠く'],['pS','虹の広がり','まとまる','広がる'],['pB','ぼかし','くっきり','ぼんやり'],['pT','光る明るさ','暗めから','強い光だけ']], note:'レンズの前にプリズムやガラスをかざした時のように、白い服や光の像が横にずれて、赤から紫へ分かれて映り込みます。' },
   { sect:'動き・重ね' },
   { key:'slow', man:1, basic:2, col:['sCm','sH','src,white,warm,cool,hue,rand,rainbow'], title:'スローシンクロ', sub:'光の軌跡とブレ。フラッシュの当たった所は止まる', sl:[['sT','光の軌跡','なし','強い'],['sG','ブレ','なし','強い'],['sA','向き','横','縦→横'],['sL','長さ','短い','長い'],['sS','色の分かれ','なし','分かれる']], note:'直射フラッシュと一緒に使うと、光の中心だけが止まり、周りが流れます。色の分かれを上げると、軌跡の先が赤、手前が青に割れます。' },
   { key:'multi', man:1, basic:2, title:'多重露光・残像', sub:'ずらした像や別の写真を重ねる', sl:[['mA','重ねる強さ','薄い','濃い'],['mX','ずれ 左右','左へ','右へ'],['mY','ずれ 上下','上へ','下へ'],['mN','重ねる回数','1回','3回'],['mS','大きさ','小さく','大きく']], note:'同じ写真の時：ずれを中央（50）にして大きさだけ変えると、ズームしたような残像に。別の写真の時：重ねる強さ・ずれ・大きさで位置と濃さを決めます（回数は使いません）。重ね方はX-S10の合成モードと同じです。加算は明るくなるので、カメラで露出を下げる代わりに重ねる強さを下げてください。' },
@@ -633,6 +636,7 @@ GROUPS.forEach(function(g){ if (g.sl && !g.man) g.sl.forEach(function(s){ if (!(
 var LS = 'filmbase-v1', st;
 try{ st = JSON.parse(localStorage.getItem(LS)); }catch(e){}
 if (!st || !st.P) st = { pat:'A', seed:0, P:{}, on:{} };
+delete st.on.orb; delete st.on.prism;   /* 光の玉・プリズムは加工感が強いので外した */
 if (st.P.glA == null || st.on.hal != null || st.on.sfocus != null){ var wasHal = st.on.hal, wasSf = st.on.sfocus; delete st.on.hal; delete st.on.sfocus; delete st.on.ana; st.migrate = { hal:wasHal, sf:wasSf }; }   /* ハレーション・ソフトフォーカスは光彩にまとめた */
 function patVals(p){ var o = Object.assign({}, DEF, PATS[p] || PATS.A); return o; }
 function patOn(p){ var v = PATS[p] || PATS.A; return { glow:1, grain:1, lens:1, leak:(v.kA > 0 || v.kE > 0) ? 1 : 0 }; }
