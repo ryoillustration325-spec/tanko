@@ -129,6 +129,10 @@ const GROUPS = [
   { key:'fs', title:'ぼかし・くっきり重ね', sub:'ぼかした像にくっきりした像を重ねる', basic:4,
     sl:[['fsD','全体のピンボケ','ピントが合う','ゆるくぼける'],['fsK','くっきりを重ねる','重ねない','はっきり'],['fsG','ずれた二重像','なし','大きくずれる'],['fsA','柔らかさ','デジタル','フィルム'],['fsGd','二重像の向き','縦','横'],['fsW','二重像の揺らぎ','止まったまま','手持ちのように揺れる'],['fsE','縁取りを消す','そのまま','消す'],['fsR','光の回り込み','少ない','多い'],['fsF','細かい凹凸','そのまま','緩める'],['fsC','色のにじみ','くっきり','にじむ']],
     note:'くっきりを重ねる：大きくぼかした像の上に、元の像を半透明で重ねます（輪郭ははっきり、まわりだけ柔らかい）。使うとぼかしの範囲が広がり、ずれた二重像は下のぼけた像だけをずらします。二重像の揺らぎ：ずれの量と向きを、1〜2秒の周期でゆっくり変えます（動画の時間に合わせて決まるので、書き出しても同じ揺れ方）。' },
+  { key:'mv', title:'フィルム映像の質感', sub:'動く粒子・明るさのちらつき・シャッターのブレ（オプション）', basic:4,
+    seg:['fps', [['orig','コマ数はそのまま'], ['24','24コマで書き出す']]],
+    sl:[['grA','動く粒子','なし','多い'],['grS','粒の大きさ','細かい','粗い'],['flA','明るさのちらつき','なし','強い'],['mbA','シャッターのブレ','くっきり','動きがなめらか']],
+    note:'デジタルで撮った映像をフィルムに焼き直したような、時間の質感を足します。動く粒子：毎コマ違う形の粒子（Lightroomの粒子と重ねる時は、どちらかを弱めに）。明るさのちらつき：コマごとに露光がわずかに違う、フィルムのかすかな明滅。シャッターのブレ：前のコマを少し重ねて、映画のシャッター（1/48秒）のような動きのブレを出します。24コマで書き出す：映画と同じコマ数にします（30・60コマで撮った動画向け）。' },
   { key:'gl', title:'光彩', sub:'明るい所から光がにじむ（白飛びしていない明るい所も光る）', basic:4,
     seg:['glS', [['bloom','ブルーム'], ['diff','拡散'], ['hal','ハレーション'], ['motion','モーション'], ['streak','ストリーク']]],
     sl:[['glA','光彩','なし','強い'],['glR','範囲','明るい所だけ','広く'],['glP','スプレッド','狭い','広い'],['glRed','縁の赤いにじみ','なし','強い'],['glW','暖かさ','寒色','暖色'],['glAng','流れる向き（モーション・ストリーク）','横','縦'],['glB','光の呼吸','一定','ゆっくり揺らぐ']],
@@ -136,12 +140,12 @@ const GROUPS = [
 ];
 const LS = 'filmmovie-v1';
 let st = null; try{ st = JSON.parse(localStorage.getItem(LS)); }catch(e){}
-function patVals(p){ const v = Object.assign({}, PATS[p] || PATS.A); delete v.fsOn; return Object.assign({ glS:'bloom', fsW:30, glB:0 }, v); }
-if (!st || !st.P){ st = { pat:'A', P:patVals('A'), on:{ fs:PATS.A.fsOn ? 1 : 0, gl:1 }, res:'1080' }; }
+function patVals(p){ const v = Object.assign({}, PATS[p] || PATS.A); delete v.fsOn; return Object.assign({ glS:'bloom', fsW:30, glB:0, fps:'orig', grA:35, grS:40, flA:30, mbA:40 }, v); }
+if (!st || !st.P){ st = { pat:'A', P:patVals('A'), on:{ fs:PATS.A.fsOn ? 1 : 0, gl:1, mv:0 }, res:'1080' }; }
 Object.keys(patVals(st.pat || 'A')).forEach(k => { if (st.P[k] == null) st.P[k] = patVals(st.pat || 'A')[k]; });
 const openG = {}, openMore = {};
 function save(){ try{ localStorage.setItem(LS, JSON.stringify(st)); }catch(e){} }
-function applyPat(p){ const keep = { glS:st.P.glS }; st.pat = p; st.P = Object.assign(patVals(p), keep); st.on = { fs:PATS[p].fsOn ? 1 : 0, gl:1 }; }
+function applyPat(p){ const keep = { glS:st.P.glS, fps:st.P.fps, grA:st.P.grA, grS:st.P.grS, flA:st.P.flA, mbA:st.P.mbA }; st.pat = p; st.P = Object.assign(patVals(p), keep); st.on = { fs:PATS[p].fsOn ? 1 : 0, gl:1, mv:st.on.mv || 0 }; }   /* フィルム映像の質感はパターンで変えない */
 
 // 時間で決まるゆっくりした揺れ（−1〜1）。周期の違う波を重ねるので、くり返しに見えない。同じ時間なら必ず同じ値（書き出しとプレビューが同じ）
 function wob(t, k){ return (Math.sin(t * 2.1 + k * 1.7) * .5 + Math.sin(t * 3.7 + k * 4.1 + 1.3) * .3 + Math.sin(t * 0.9 + k * 2.9 + .4) * .2); }
@@ -166,6 +170,8 @@ float luma(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++){ const a = gl.getActiveUniform(p, i); U[a.name] = gl.getUniformLocation(p, a.name); } return { p, U }; };
     // 0) 元のコマ（上下をそろえる）
     this.pCopy = prog(`uniform sampler2D src; void main(){ o = vec4(texture(src, vec2(uv.x, 1. - uv.y)).rgb, 1.); }`);
+    this.pCopyT = prog(`uniform sampler2D src; void main(){ o = vec4(textureLod(src, uv, 0.).rgb, 1.); }`);
+    this.pMix = prog(`uniform sampler2D a, b; uniform float k; void main(){ vec3 A = lin(textureLod(a, uv, 0.).rgb), B = lin(textureLod(b, uv, 0.).rgb); o = vec4(gam(mix(A, B, k)), 1.); }`);   // 光の量で重ねる（シャッターが開いている間の光を足すのと同じ）
     // 1) 全体のピンボケ：レンズのぼけと同じ円い形（黄金角で並べた点）。見た目の明るさで8割、光の量のままで2割。二重像は下のぼけた像だけをずらす
     this.pDisc = prog(`uniform sampler2D src; uniform vec2 px, off; uniform float r, lod, gw;
 vec3 disc(vec2 c0){ if (r < .5) return textureLod(src, c0, 0.).rgb; vec3 sg = vec3(0.), sl = vec3(0.); const int N = 44;
@@ -186,7 +192,9 @@ void main(){ vec3 c = lin(textureLod(src, uv, lod).rgb); float Y = luma(c), M = 
   float w = Y * k * hd / 1.6; vec3 e = pow(c, vec3(pw)) * w; float kq = ss((Y - t1) / .25); o = vec4(e, M * Y * kq) * gs; }`);
     // 5) 仕上げ：ぼかし・くっきり重ね（下の像の柔らかさ → 色のにじみ → くっきりを重ねる）→ 拡散の柔らかさ → 光彩を光の量で足す
     this.pComp = prog(`uniform sampler2D col, fd, b1, b2, b3, bsp, bc, g1, g2, r1, r2, sf;
-uniform float useF, halo, spill, fine, amt, colA, lyK, useG, gA, gMix, style, gwm, red, ig, sfo, useSf;
+uniform float useF, halo, spill, fine, amt, colA, lyK, useG, gA, gMix, style, gwm, red, ig, sfo, useSf, grA, grS, fl, seed; uniform vec2 res;
+float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h12(i), h12(i + vec2(1., 0.)), f.x), mix(h12(i + vec2(0., 1.)), h12(i + vec2(1.)), f.x), f.y); }
 void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
  if (useF > .5){ x = texture(fd, uv).rgb;
    if (halo > 0.){ vec3 B1 = texture(b1, uv).rgb; x -= (x - B1) * .5 * halo; vec3 xl = lin(x) - (lin(texture(b2, uv).rgb) - lin(texture(b3, uv).rgb)) * .45 * halo; x = gam(max(xl, 0.)); }
@@ -203,7 +211,10 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
      add = G * gA * vec3(1. + .25 * gwm, 1., 1. - .25 * gwm); }
    if (red > 0.){ float hv = (texture(r1, uv).a * .6 + texture(r2, uv).a * .4) * ig * red; add += hv * vec3(1., .4 - .15 * gwm, .15 - .08 * gwm); }
    L = 1. - (1. - min(L, 1.)) * exp(-max(add, 0.)); }   // 光の量で足す（明るい所は白く飛ばず、暗い所ほど光が見える）
- o = vec4(gam(L), 1.); }`);
+ L *= 1. + fl;   // 明るさのちらつき（画面全体）
+ vec3 g = gam(L);
+ if (grA > 0.){ vec2 q = uv * res, sd = vec2(seed * 13.17, seed * 7.31); float n = (vn(q / grS + sd) + vn(q / (grS * .5) + sd * 1.7 + 3.1) * .5) / 1.5 - .5; float y = luma(g); g += n * grA * (.35 + 2.6 * y * (1. - y)); }   // 動く粒子：毎コマ違う形。中間の明るさで一番見え、黒と白では控えめ
+ o = vec4(g, 1.); }`);
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.src = this.tex();
@@ -246,13 +257,22 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.src); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     const L = Math.max(W, H), s = L / 2000, col = this.target('col', W, H, true);
-    this.draw(this.pCopy, col, W, H, {}, { src:this.src }); this.mip(col);
-    const T = {}, U = { useF:0, useG:0, useSf:0, halo:0, spill:0, fine:0, amt:0, colA:0, lyK:0, gA:0, gMix:1, style:0, gwm:0, red:0, ig:this.half ? 1 : 1 / 8, sfo:0 };
+    this.draw(this.pCopy, col, W, H, {}, { src:this.src });
+    // シャッターのブレ：直前のコマを少し重ねる（再生・書き出しの順に届いたコマだけ。止めて同じコマを描き直す時は、そのコマの直前を使う。飛んだ時は重ねない）
+    const mb = on.mv ? (P.mbA || 0) / 100 * .5 : 0;
+    if (mb > 0){ const fa = this.target('fa', W, H), fb = this.target('fb', W, H); let prev = null;
+      if (this.tB != null && Math.abs(t - this.tB) < 1e-4){ if (this.tA != null && this.tB - this.tA > 0 && this.tB - this.tA < .1) prev = this.fbo.fa; }
+      else { if (this.tB != null && t > this.tB && t - this.tB < .1){ this.draw(this.pCopyT, fa, W, H, {}, { src:fb }); this.tA = this.tB; prev = fa; } else this.tA = null;
+        this.draw(this.pCopyT, fb, W, H, {}, { src:col }); this.tB = t; }
+      if (prev){ const cm = this.target('colm', W, H, true); this.draw(this.pMix, cm, W, H, { k:mb }, { a:col, b:prev }); this.mip(cm); this.fbo.col = cm; this.fbo.colm = col; }   /* 以降は重ねた像を使う（名前を入れ替えて、次の回に元の像の置き場が残るように） */
+    } else { this.tA = this.tB = null; }
+    const colU = this.fbo.col; this.mip(colU);
+    const T = {}, U = { useF:0, useG:0, useSf:0, halo:0, spill:0, fine:0, amt:0, colA:0, lyK:0, gA:0, gMix:1, style:0, gwm:0, red:0, ig:this.half ? 1 : 1 / 8, sfo:0, grA:0, grS:1, fl:0, seed:0, res:[W, H] };
     // ぼかし・くっきり重ね
     if (on.fs){
       const fw = (P.fsW || 0) / 100, lyK = (P.fsK || 0) / 100, dR = (P.fsD || 0) / 100 * (lyK > 0 ? .01 : .003) * L, gD = (P.fsG || 0) / 100 * .008 * L * (1 + .35 * fw * wob(t, 1)), ga = (P.fsGd || 0) / 100 * Math.PI / 2 + .35 * fw * wob(t, 2); /* 二重像の揺らぎ：ずれの量と向きをゆっくり変える */
       const fd = this.target('fd', W, H, true);
-      this.draw(this.pDisc, fd, W, H, { px:[1 / W, 1 / H], off:[Math.sin(ga) * gD / W, -Math.cos(ga) * gD / H], r:dR, lod:Math.max(0, Math.log2(Math.max(1, dR / 5))), gw:gD > .3 ? (lyK > 0 ? 1 : .32) : 0 }, { src:col }); this.mip(fd);
+      this.draw(this.pDisc, fd, W, H, { px:[1 / W, 1 / H], off:[Math.sin(ga) * gD / W, -Math.cos(ga) * gD / H], r:dR, lod:Math.max(0, Math.log2(Math.max(1, dR / 5))), gw:gD > .3 ? (lyK > 0 ? 1 : .32) : 0 }, { src:colU }); this.mip(fd);
       const amt = P.fsA / 100, halo = Math.min(1, P.fsE / 100 * (.4 + 1.2 * amt)), spill = P.fsR / 100, fine = P.fsF / 100, colA = P.fsC / 100;
       if (halo > 0 || fine > 0) T.b1 = this.blur(fd, Math.max(.6, s * .8), 1, 'b1');
       if (halo > 0){ T.b2 = this.blur(fd, s * 3, 1, 'b2'); T.b3 = this.blur(fd, s * 14, 1, 'b3'); }
@@ -264,17 +284,18 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
     if (on.gl && P.glA > 0){
       const S0 = P.glS || 'bloom', gR = (P.glR == null ? 50 : P.glR) / 100, t0 = .6 * Math.pow(1 - gR, 1.3) * ({ diff:.3, hal:1.6 }[S0] || 1), t1 = Math.min(.9, t0 + .15);
       const gsg = .012 * Math.pow(5, ((P.glP == null ? 50 : P.glP) / 100 - .5) * 2) * L, q = 4, qw = Math.max(1, Math.round(W / q)), qh = Math.max(1, Math.round(H / q));
-      const E = this.target('E', qw, qh, true); this.draw(this.pE, E, qw, qh, { t0, t1, pw:S0 === 'diff' ? 1.2 : 1.5, lod:2, gs:this.half ? 1 : 8 }, { src:col }); this.mip(E);
+      const E = this.target('E', qw, qh, true); this.draw(this.pE, E, qw, qh, { t0, t1, pw:S0 === 'diff' ? 1.2 : 1.5, lod:2, gs:this.half ? 1 : 8 }, { src:colU }); this.mip(E);
       const ang = (P.glAng || 0) / 100 * Math.PI;
       if (S0 === 'bloom'){ T.g1 = this.blur(E, gsg, q, 'g1'); T.g2 = this.blur(E, gsg * .35, q, 'g2'); U.gMix = .75; }
-      else if (S0 === 'diff'){ T.g1 = this.blur(E, gsg * 3, q, 'g1'); T.g2 = this.blur(E, gsg * .8, q, 'g2'); U.gMix = .6; T.sf = this.blur(col, (.004 + .03 * P.glP / 100) * L, 1, 'sf'); U.useSf = 1; U.sfo = P.glA / 100 * .5; }
+      else if (S0 === 'diff'){ T.g1 = this.blur(E, gsg * 3, q, 'g1'); T.g2 = this.blur(E, gsg * .8, q, 'g2'); U.gMix = .6; T.sf = this.blur(colU, (.004 + .03 * P.glP / 100) * L, 1, 'sf'); U.useSf = 1; U.sfo = P.glA / 100 * .5; }
       else if (S0 === 'hal'){ T.g1 = this.blur(E, gsg * .3, q, 'g1'); T.g2 = this.blur(E, gsg * .9, q, 'g2'); U.gMix = .7; }
       else { const k1 = S0 === 'motion' ? 6 : 16, k2 = S0 === 'motion' ? 2 : 5; const e1 = E; T.g1 = this.dirBlur(e1, gsg * k1, q, ang, 'g1d'); T.g2 = this.dirBlur(e1, gsg * k2, q, ang, 'g2d'); U.gMix = S0 === 'motion' ? .6 : .55; }
       if (P.glRed > 0){ const rs = Math.max(.004, Math.min(.024, gsg / L * .31)) * L; T.r1 = this.blur(E, rs, q, 'r1'); T.r2 = this.blur(E, rs * .35, q, 'r2'); }
       Object.assign(U, { useG:1, gA:P.glA / 100 * 3.8 * ({ bloom:1, diff:.9, hal:1.8, motion:1.1, streak:2 }[S0] || 1) * (1 + .09 * (P.glB || 0) / 100 * wob(t * .8, 3)), /* 光の呼吸 */ style:{ bloom:0, diff:1, hal:2, motion:3, streak:4 }[S0], gwm:((P.glW == null ? 50 : P.glW) - 50) / 50, red:(P.glRed || 0) / 100 * 7 });
     }
-    const tx = { col };
-    ['fd', 'b1', 'b2', 'b3', 'bsp', 'bc', 'g1', 'g2', 'r1', 'r2', 'sf'].forEach(k => { tx[k] = T[k] || col; });
+    if (on.mv){ const fi = Math.floor(t * 60 + 1e-4), hr = (Math.sin(fi * 12.9898) * 43758.5453) % 1; U.grA = (P.grA || 0) / 100 * .11; U.grS = (0.8 + 2.6 * (P.grS == null ? 40 : P.grS) / 100) * L / 1920; U.seed = fi % 9973; U.fl = (P.flA || 0) / 100 * .022 * (.65 * (Math.abs(hr) * 2 - 1) + .35 * wob(t * 3, 5)); U.res = [W, H]; }
+    const tx = { col:colU };
+    ['fd', 'b1', 'b2', 'b3', 'bsp', 'bc', 'g1', 'g2', 'r1', 'r2', 'sf'].forEach(k => { tx[k] = T[k] || colU; });
     this.draw(this.pComp, null, W, H, U, tx);
   }
 }
@@ -287,7 +308,7 @@ const fcv = document.createElement('canvas'), fctx = fcv.getContext('2d');   // 
 let url = null, showOrig = false, need = false;
 function fmt(t){ t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
 function previewSize(){ const w = video.videoWidth, h = video.videoHeight, st_ = $('stage'), dpr = Math.min(2, window.devicePixelRatio || 1), m = Math.min(video.paused ? 1280 : 960, Math.round(Math.max(st_.clientWidth, st_.clientHeight) * dpr)), k = Math.min(1, m / Math.max(w, h)); return [Math.max(2, Math.round(w * k / 2) * 2), Math.max(2, Math.round(h * k / 2) * 2)]; }
-const OFF = { fs:0, gl:0 };
+const OFF = { fs:0, gl:0, mv:0 };
 function paint(){ if (!GLR || !video.videoWidth) return; const [w, h] = previewSize(); try{ if (fcv.width !== w || fcv.height !== h){ fcv.width = w; fcv.height = h; } fctx.drawImage(video, 0, 0, w, h); GLR.render(fcv, w, h, st.P, showOrig ? OFF : st.on, video.currentTime); }catch(e){ console.error(e); }
   $('tm').textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration); if (video.duration) $('seek').value = Math.round(video.currentTime / video.duration * 1000); }
 function redraw(){ if (video.paused && !need){ need = true; requestAnimationFrame(() => { need = false; paint(); }); } }
@@ -381,7 +402,7 @@ $('exp').addEventListener('click', async () => {
     }
     const output = new Output({ format:webm ? new WebMOutputFormat() : mov ? new MovOutputFormat({ fastStart:'in-memory' }) : new Mp4OutputFormat({ fastStart:'in-memory' }), target:new BufferTarget() });
     conv = await Conversion.init({ input, output, showWarnings:false,
-      video:{ width:W, height:H, fit:'fill', codec, bitrate:Math.round(W * H * 30 * 0.2), forceTranscode:true, processedWidth:W, processedHeight:H,
+      video:{ width:W, height:H, fit:'fill', codec, ...(ON.mv && P.fps === '24' ? { frameRate:24 } : {}), bitrate:Math.round(W * H * 30 * 0.2), forceTranscode:true, processedWidth:W, processedHeight:H,
         process:(sample) => { sample.draw(tctx, 0, 0, W, H); R2.render(tmp, W, H, P, ON, sample.timestamp); return ocv; } },
       audio });
     if (!conv.isValid) throw new Error('この動画は書き出せません（' + conv.discardedTracks.map(d => d.reason).join(', ') + '）');
