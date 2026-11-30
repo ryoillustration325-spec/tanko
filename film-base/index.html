@@ -294,7 +294,7 @@ var FB = (function(){
     // クロスの「面の光」：窓・水面のきらめき・明るい葉のように大きさのある光は、その幅のままやわらかい筋になる（本物のフィルターはすべての光を同じ形に引き伸ばす）
     if (on.cross && (P.cB == null ? 60 : P.cB) > 0){ var bT = 0.55 + 0.4 * (P.cT == null ? 50 : P.cT) / 100, bN = P.cN < 34 ? 2 : P.cN < 67 ? 3 : 4, bRot = (P.cR == null ? 25 : P.cR) / 100 * Math.PI / 2, bLen = (0.03 + 0.22 * P.cL / 100) * Ls * 1.2, bRain = P.cCm === 'rainbow' ? 1 : (P.cRn == null ? 25 : P.cRn) / 100;
       o.crossBand = M('crossBand', key + bT + '|' + bN + '|' + bRot + '|' + bLen + '|' + bRain, function(){
-        var C = excessC(base.R, base.G, base.B, n, bT), q4 = function(A){ return half(half(A, sw, sh).A, Math.ceil(sw / 2), Math.ceil(sh / 2)); };
+        var C = excessC(base.R, base.G, base.B, n, bT), q4 = function(A){ var h1 = half(A, sw, sh); return half(h1.A, h1.w, h1.h); };   /* 縮めた後の実際の幅で次を縮める（奇数の幅だと行がずれて斜めの筋になるため） */
         var H3 = [q4(C.R), q4(C.G), q4(C.B)], w4 = H3[0].w, h4 = H3[0].h, sc4 = w4 / sw, outs = [];
         function dexp(A, ang, tau){ var O = new Float32Array(w4 * h4), ux = Math.cos(ang), uy = Math.sin(ang), N = 36, k, W = [], ws = 0; for (k = 0; k < N; k++){ W.push(Math.exp(-(k + 0.5) / N * 3)); ws += W[k] * 2; }
           for (var y = 0; y < h4; y++) for (var x = 0; x < w4; x++){ var j = (((x * 73856093) ^ (y * 19349663)) >>> 0) % 1024 / 1024, s = 0;   // 少しずつずらして、段々にならないように
