@@ -65,6 +65,12 @@
   .ends{display:flex; justify-content:space-between; font-size:10px; color:var(--faint); margin-top:-6px}
   .seg{display:flex; flex-wrap:wrap; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:3px; gap:3px; margin:4px 0 8px}
   .seg button{flex:1 1 auto; white-space:nowrap; font:inherit; font-size:12px; padding:8px 8px; border-radius:9px; border:0; background:transparent; color:var(--muted); cursor:pointer}
+  .swr{display:flex; flex-wrap:wrap; gap:10px; margin:6px 0 10px}
+  .swc{width:30px; height:30px; border-radius:50%; border:1px solid var(--line); padding:0; cursor:pointer; position:relative}
+  .swc.on{box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--ink)}
+  .swc.pick{background:conic-gradient(#e66,#ec6,#6c6,#6ce,#66e,#e6e,#e66); overflow:hidden}
+  .swc.pick input{position:absolute; inset:0; opacity:0; width:100%; height:100%; border:0; padding:0; cursor:pointer}
+  .seg.rat button{flex:1 1 18%}
   .seg button.on{background:var(--surface2); color:var(--ink); box-shadow:0 0 0 1px var(--line)}
   .more{width:100%; margin:6px 0 2px; padding:9px; border-radius:10px; border:1px dashed var(--line); background:transparent; color:var(--muted); font:inherit; font-size:12px; cursor:pointer}
   .hint{font-size:11px; color:var(--faint); margin:6px 2px; line-height:1.65}
@@ -140,6 +146,12 @@ const GROUPS = [
     seg:['lkE', [['side','左右から'], ['top','上から'], ['all','縁のまわり']]],
     sl:[['lkA','光漏れ','なし','強い'],['lfA','光のかぶり','なし','強い'],['lkS','光漏れの動き','ゆっくり','速い'],['lkW','光漏れの色','赤','黄'],['lkR','にじむ幅','縁だけ','広い']],
     note:'光漏れ：フィルムの縁に光が入ったような、帯状のやわらかい光。形と強さが時間でゆっくり変わります（丸い形や玉ボケは出しません）。光のかぶり：明るい光が画面全体にうっすら回り込み、暗い所がわずかに浮く現象（レンズのゴーストは出しません）。' },
+  { key:'fr', title:'フチ', sub:'書き出しの比率に合わせて、足りない分をベタ塗りで足す', basic:1, keepOn:1,
+    swatch:['frC', ['#ffffff', '#c8c8c8', '#7a7a7a', '#474747', '#000000', '#121212', '#3b2f2c', '#8b5a3c']],
+    seg:['frM', [['add','外に足す'], ['fit','映像を縮める']]],
+    sl:[['frW','線幅','なし','太い']],
+    seg2:['frR', [['eq','均等'], ['1:1','1:1'], ['2:3','2:3'], ['3:2','3:2'], ['4:5','4:5'], ['3:4','3:4'], ['5:4','5:4'], ['9:16','9:16'], ['2:1','2:1']]],
+    note:'フチには加工（粒子・ちらつき・光漏れなど）は入りません。外に足す＝映像はそのままで全体が大きくなる。映像を縮める＝仕上がりの長辺は元のままで、フチの分だけ映像が小さくなる（線幅を太くしても大きさが変わらない）。線幅は四辺に同じ幅を足し、比率を選ぶと足りない分を上下か左右に足します。映像は切りません。いちばん右の丸で好きな色も選べます。' },
   { key:'gl', title:'光彩', sub:'明るい所から光がにじむ（白飛びしていない明るい所も光る）', basic:4,
     seg:['glS', [['bloom','ブルーム'], ['diff','拡散'], ['hal','ハレーション'], ['motion','モーション'], ['streak','ストリーク']]],
     sl:[['glA','光彩','なし','強い'],['glR','範囲','明るい所だけ','広く'],['glP','スプレッド','狭い','広い'],['glRed','縁の赤いにじみ','なし','強い'],['glW','暖かさ','寒色','暖色'],['glAng','流れる向き（モーション・ストリーク）','横','縦'],['glB','光の呼吸','一定','ゆっくり揺らぐ']],
@@ -147,12 +159,12 @@ const GROUPS = [
 ];
 const LS = 'filmmovie-v1';
 let st = null; try{ st = JSON.parse(localStorage.getItem(LS)); }catch(e){}
-function patVals(p){ const v = Object.assign({}, PATS[p] || PATS.A); delete v.fsOn; return Object.assign({ glS:'bloom', fsW:30, glB:0, fps:'orig', grA:35, grS:40, flA:30, mbA:40, lkE:'side', lkA:30, lfA:20, lkS:30, lkW:40, lkR:45 }, v); }
+function patVals(p){ const v = Object.assign({}, PATS[p] || PATS.A); delete v.fsOn; return Object.assign({ glS:'bloom', fsW:30, glB:0, fps:'orig', grA:35, grS:40, flA:30, mbA:40, frC:'#ffffff', frW:0, frR:'4:5', frM:'add', lkE:'side', lkA:30, lfA:20, lkS:30, lkW:40, lkR:45 }, v); }
 if (!st || !st.P){ st = { pat:'A', P:patVals('A'), on:{ fs:PATS.A.fsOn ? 1 : 0, gl:1, mv:0 }, res:'1080' }; }
 Object.keys(patVals(st.pat || 'A')).forEach(k => { if (st.P[k] == null) st.P[k] = patVals(st.pat || 'A')[k]; });
 const openG = {}, openMore = {};
 function save(){ try{ localStorage.setItem(LS, JSON.stringify(st)); }catch(e){} }
-function applyPat(p){ const keep = {}; ['glS','fps','grA','grS','flA','mbA','lkE','lkA','lfA','lkS','lkW','lkR'].forEach(k => keep[k] = st.P[k]); st.pat = p; st.P = Object.assign(patVals(p), keep); st.on = { fs:PATS[p].fsOn ? 1 : 0, gl:1, mv:st.on.mv || 0, lk:st.on.lk || 0 }; }   /* フィルム映像の質感はパターンで変えない */
+function applyPat(p){ const keep = {}; ['glS','fps','grA','grS','flA','mbA','lkE','lkA','lfA','lkS','lkW','lkR','frC','frW','frR','frM'].forEach(k => keep[k] = st.P[k]); st.pat = p; st.P = Object.assign(patVals(p), keep); st.on = { fs:PATS[p].fsOn ? 1 : 0, gl:1, mv:st.on.mv || 0, lk:st.on.lk || 0, fr:st.on.fr || 0 }; }   /* フィルム映像の質感はパターンで変えない */
 
 // 時間で決まるゆっくりした揺れ（−1〜1）。周期の違う波を重ねるので、くり返しに見えない。同じ時間なら必ず同じ値（書き出しとプレビューが同じ）
 function wob(t, k){ return (Math.sin(t * 2.1 + k * 1.7) * .5 + Math.sin(t * 3.7 + k * 4.1 + 1.3) * .3 + Math.sin(t * 0.9 + k * 2.9 + .4) * .2); }
@@ -251,7 +263,7 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
       gl.deleteTexture(tex); gl.deleteFramebuffer(fb); for (const k in this.fbo){ gl.deleteTexture(this.fbo[k].tex); gl.deleteFramebuffer(this.fbo[k].fb); } this.fbo = {}; this.half = false; return this.target(name, w, h, mip); }
     t = this.fbo[name] = { tex, fb, w, h, lv }; return t;
   }
-  draw(pr, tgt, w, h, uni, texs){ const gl = this.gl; gl.useProgram(pr.p); gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fb : null); gl.viewport(0, 0, w, h);
+  draw(pr, tgt, w, h, uni, texs, vx, vy){ const gl = this.gl; gl.useProgram(pr.p); gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fb : null); gl.viewport(vx || 0, vy || 0, w, h);
     let unit = 0; for (const k in texs){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[k].tex || texs[k]); if (pr.U[k]) gl.uniform1i(pr.U[k], unit); unit++; }
     for (const k in uni){ if (!pr.U[k]) continue; const v = uni[k]; if (Array.isArray(v)){ if (v.length === 3) gl.uniform3f(pr.U[k], v[0], v[1], v[2]); else gl.uniform2f(pr.U[k], v[0], v[1]); } else gl.uniform1f(pr.U[k], v); }
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
@@ -269,8 +281,8 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
     const w = srcT.w, h = srcT.h, a = this.target(name, w, h), sg = Math.max(.5, sigPx / base);
     this.draw(this.pDir, a, w, h, { dir:[Math.cos(ang) / w, Math.sin(ang) / h], sig:sg }, { src:srcT }); return a;
   }
-  render(source, W, H, P, on, t){ t = t || 0;
-    const gl = this.gl, cv = this.cv; if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  render(source, W, H, P, on, t, fr){ t = t || 0;   // fr：フチ（外側の大きさと映像の位置）。フチは加工せずベタ塗り
+    const gl = this.gl, cv = this.cv, FW = fr ? fr.W : W, FH = fr ? fr.H : H; if (cv.width !== FW || cv.height !== FH){ cv.width = FW; cv.height = FH; }
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.src); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     const L = Math.max(W, H), s = L / 2000, col = this.target('col', W, H, true);
@@ -318,7 +330,8 @@ void main(){ vec3 c0 = texture(col, uv).rgb, x = c0;
     if (on.mv){ const fi = Math.floor(t * 60 + 1e-4), hr = (Math.sin(fi * 12.9898) * 43758.5453) % 1; U.grA = (P.grA || 0) / 100 * .11; U.grS = (0.8 + 2.6 * (P.grS == null ? 40 : P.grS) / 100) * L / 1920; U.seed = fi % 9973; U.fl = (P.flA || 0) / 100 * .022 * (.65 * (Math.abs(hr) * 2 - 1) + .35 * wob(t * 3, 5)); U.res = [W, H]; }
     const tx = { col:colU };
     ['fd', 'b1', 'b2', 'b3', 'bsp', 'bc', 'g1', 'g2', 'r1', 'r2', 'sf', 'vl', 'eT'].forEach(k => { tx[k] = T[k] || colU; });
-    this.draw(this.pComp, null, W, H, U, tx);
+    if (fr){ gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, FW, FH); gl.clearColor(fr.c[0], fr.c[1], fr.c[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    this.draw(this.pComp, null, W, H, U, tx, fr ? fr.x : 0, fr ? FH - H - fr.y : 0);
   }
 }
 
@@ -331,6 +344,17 @@ let url = null, showOrig = false, need = false;
 function fmt(t){ t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
 function previewSize(){ const w = video.videoWidth, h = video.videoHeight, st_ = $('stage'), dpr = Math.min(2, window.devicePixelRatio || 1), m = Math.min(video.paused ? Math.min(ZM.cap, Math.round(1280 * Math.max(1, ZM.z))) : 960, Math.round(Math.max(st_.clientWidth, st_.clientHeight) * dpr * (video.paused ? Math.max(1, ZM.z) : 1))), k = Math.min(1, m / Math.max(w, h)); return [Math.max(2, Math.round(w * k / 2) * 2), Math.max(2, Math.round(h * k / 2) * 2)]; }
 const OFF = { fs:0, gl:0, mv:0, lk:0 };
+// フチ：線幅（全辺に同じ幅）を足したうえで、選んだ比率に足りない分をベタ塗りで足す（映像は切らない）
+const FR_R = { eq:0, '1:1':1, '2:3':2 / 3, '3:2':3 / 2, '4:5':4 / 5, '3:4':3 / 4, '5:4':5 / 4, '9:16':9 / 16, '2:1':2 };
+function hexRGB(h){ h = (h || '#ffffff').replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255); }
+function frameGeom(w, h, P, on){ if (!on.fr) return null; const b = Math.round((P.frW || 0) / 100 * 0.25 * Math.max(w, h)), r = FR_R[P.frR || 'eq'] || 0;
+  let W = w + 2 * b, H = h + 2 * b; if (r){ if (W / H < r) W = Math.round(H * r); else H = Math.round(W / r); }
+  W = Math.round(W / 2) * 2; H = Math.round(H / 2) * 2; if (W === w && H === h) return null;
+  return { W, H, x:Math.round((W - w) / 2), y:Math.round((H - h) / 2), c:hexRGB(P.frC) }; }
+// 「映像を縮める」：仕上がりの長辺は元の映像のまま、フチの分だけ映像を小さくする
+function frameLayout(w, h, P, on){ let g = frameGeom(w, h, P, on); if (!g || P.frM !== 'fit') return { w, h, fr:g };
+  const s = Math.max(w, h) / Math.max(g.W, g.H), iw = Math.max(2, Math.round(w * s / 2) * 2), ih = Math.max(2, Math.round(h * s / 2) * 2); g = frameGeom(iw, ih, P, on);
+  return { w:iw, h:ih, fr:g }; }
 // 拡大：ピンチで拡大、1本指で移動、ダブルタップで拡大／戻す。止めている間だけ、拡大率に合わせて細かく描き直す（再生中は軽いまま）
 const ZM = { z:1, x:0, y:0, cap:2160 };   /* 上限は書き出しと同じくらいの大きさまで（iPhoneのメモリに収まる範囲） */
 if (GLR) ZM.cap = Math.min(ZM.cap, GLR.gl.getParameter(GLR.gl.MAX_TEXTURE_SIZE));
@@ -341,7 +365,7 @@ function zApply(){ const c = $('gl'), st_ = $('stage'); if (ZM.z <= 1.001){ ZM.z
   c.style.willChange = ZM.z > 1 ? 'transform' : ''; $('zc').hidden = ZM.z <= 1; $('zc').textContent = '×' + ZM.z.toFixed(1); }
 let zT = 0; function zSharp(){ clearTimeout(zT); zT = setTimeout(() => { if (video.paused) paint(); }, 160); }
 function zReset(){ ZM.z = 1; zApply(); zSharp(); }
-function paint(){ if (!GLR || !video.videoWidth) return; const [w, h] = previewSize(); try{ if (fcv.width !== w || fcv.height !== h){ fcv.width = w; fcv.height = h; } fctx.drawImage(video, 0, 0, w, h); GLR.render(fcv, w, h, st.P, showOrig ? OFF : st.on, video.currentTime); }catch(e){ console.error(e); }
+function paint(){ if (!GLR || !video.videoWidth) return; const [w0, h0] = previewSize(), LY = frameLayout(w0, h0, st.P, st.on), w = LY.w, h = LY.h; try{ if (fcv.width !== w || fcv.height !== h){ fcv.width = w; fcv.height = h; } fctx.drawImage(video, 0, 0, w, h); GLR.render(fcv, w, h, st.P, showOrig ? OFF : st.on, video.currentTime, LY.fr); }catch(e){ console.error(e); }
   $('tm').textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration); if (video.duration) $('seek').value = Math.round(video.currentTime / video.duration * 1000); }
 function redraw(){ if (video.paused && !need){ need = true; requestAnimationFrame(() => { need = false; paint(); }); } }
 function loop(){ if (!video.paused) paint(); if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop); else requestAnimationFrame(loop); }
@@ -399,6 +423,15 @@ function renderGroups(){ const box = $('groups'); box.innerHTML = '';
     chk.onchange = () => { st.on[g.key] = chk.checked ? 1 : 0; el.classList.toggle('off', !chk.checked); if (chk.checked){ openG[g.key] = 1; el.classList.add('open'); } save(); redraw(); };
     if (g.pre){ const pr = document.createElement('div'); pr.className = 'seg'; g.pre.forEach(it => { const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = it[0];
       bt.onclick = () => { Object.assign(st.P, it[1]); st.on[g.key] = 1; openG[g.key] = 1; save(); renderGroups(); redraw(); toast(it[0] + 'の値にしました'); }; pr.appendChild(bt); }); body.appendChild(pr); }
+    if (g.swatch){ const k = g.swatch[0], row = document.createElement('div'); row.className = 'swr';
+      const mark = () => row.querySelectorAll('.swc').forEach(e => e.classList.toggle('on', (e.dataset.c || '').toLowerCase() === (st.P[k] || '').toLowerCase()));
+      g.swatch[1].forEach(c => { const e = document.createElement('button'); e.type = 'button'; e.className = 'swc'; e.dataset.c = c; e.style.background = c; e.setAttribute('aria-label', c); e.onclick = () => { st.P[k] = c; mark(); cp.parentNode.classList.remove('on'); save(); redraw(); }; row.appendChild(e); });
+      const lb = document.createElement('label'); lb.className = 'swc pick'; const cp = document.createElement('input'); cp.type = 'color'; cp.value = st.P[k] || '#ffffff'; lb.appendChild(cp);
+      cp.oninput = () => { st.P[k] = cp.value; mark(); lb.classList.add('on'); lb.style.background = cp.value; redraw(); }; cp.onchange = () => save(); row.appendChild(lb);
+      if (!g.swatch[1].some(c => c.toLowerCase() === (st.P[k] || '').toLowerCase())){ lb.classList.add('on'); lb.style.background = st.P[k]; }
+      mark(); body.appendChild(row); }
+    if (g.seg2){ const k = g.seg2[0], sg = document.createElement('div'); sg.className = 'seg rat'; g.seg2[1].forEach(it => { const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = it[1]; if ((st.P[k] || g.seg2[1][0][0]) === it[0]) bt.className = 'on';
+      bt.onclick = () => { st.P[k] = it[0]; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); save(); redraw(); }; sg.appendChild(bt); }); body.appendChild(sg); }
     if (g.seg){ const sg = document.createElement('div'); sg.className = 'seg'; g.seg[1].forEach(it => { const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = it[1]; if ((st.P[g.seg[0]] || g.seg[1][0][0]) === it[0]) bt.className = 'on';
       bt.onclick = () => { st.P[g.seg[0]] = it[0]; save(); sg.querySelectorAll('button').forEach(x => x.classList.remove('on')); bt.classList.add('on'); redraw(); }; sg.appendChild(bt); }); body.appendChild(sg); }
     const base = patVals(st.pat), more = document.createElement('div'); more.hidden = !openMore[g.key];
@@ -435,10 +468,14 @@ $('exp').addEventListener('click', async () => {
     const input = new Input({ source:new BlobSource(F), formats:ALL_FORMATS });
     const vt = await input.getPrimaryVideoTrack(); if (!vt) throw new Error('映像がありません');
     const rot = await vt.getRotation(), sw = await vt.getSquarePixelWidth(), sh = await vt.getSquarePixelHeight();
-    let W = rot % 180 ? sh : sw, H = rot % 180 ? sw : sh; const cap = st.res === '1080' ? 1920 : st.res === '720' ? 1280 : 1e9, k = Math.min(1, cap / Math.max(W, H));
+    let W = rot % 180 ? sh : sw, H = rot % 180 ? sw : sh; const cap = st.res === '1080' ? 1920 : st.res === '720' ? 1280 : 1e9; let k = Math.min(1, cap / Math.max(W, H));
+    { const g0 = P.frM === 'fit' ? null : frameGeom(W, H, P, ON); if (g0){ const kf = Math.min(1, cap / Math.max(g0.W, g0.H)); if (kf < k) k = kf; } }   // フチの分も含めて上限に収める
     W = Math.max(2, Math.round(W * k / 2) * 2); H = Math.max(2, Math.round(H * k / 2) * 2);
-    let codec = (await canEncodeVideo('avc', { width:W, height:H })) ? 'avc' : (await canEncodeVideo('hevc', { width:W, height:H })) ? 'hevc' : null, webm = false;
-    if (!codec && (await canEncodeVideo('vp9', { width:W, height:H }))){ codec = 'vp9'; webm = true; }
+    { const LY = frameLayout(W, H, P, ON); W = LY.w; H = LY.h; }
+    let FG = frameGeom(W, H, P, ON); if (FG && Math.max(FG.W, FG.H) > 4096){ const s2 = 4096 / Math.max(FG.W, FG.H); W = Math.max(2, Math.round(W * s2 / 2) * 2); H = Math.max(2, Math.round(H * s2 / 2) * 2); FG = frameGeom(W, H, P, ON); }
+    const OW = FG ? FG.W : W, OH = FG ? FG.H : H;
+    let codec = (await canEncodeVideo('avc', { width:OW, height:OH })) ? 'avc' : (await canEncodeVideo('hevc', { width:OW, height:OH })) ? 'hevc' : null, webm = false;
+    if (!codec && (await canEncodeVideo('vp9', { width:OW, height:OH }))){ codec = 'vp9'; webm = true; }
     if (!codec) throw new Error('この端末では動画の書き出しに対応していません');
     const ocv = document.createElement('canvas'), R2 = new Renderer(ocv);
     const tmp = new OffscreenCanvas(W, H), tctx = tmp.getContext('2d');
@@ -452,8 +489,8 @@ $('exp').addEventListener('click', async () => {
     }
     const output = new Output({ format:webm ? new WebMOutputFormat() : mov ? new MovOutputFormat({ fastStart:'in-memory' }) : new Mp4OutputFormat({ fastStart:'in-memory' }), target:new BufferTarget() });
     conv = await Conversion.init({ input, output, showWarnings:false,
-      video:{ width:W, height:H, fit:'fill', codec, ...(ON.mv && P.fps === '24' ? { frameRate:24 } : {}), bitrate:Math.round(W * H * 30 * 0.2), forceTranscode:true, processedWidth:W, processedHeight:H,
-        process:(sample) => { sample.draw(tctx, 0, 0, W, H); R2.render(tmp, W, H, P, ON, sample.timestamp); return ocv; } },
+      video:{ width:OW, height:OH, fit:'fill', codec, ...(ON.mv && P.fps === '24' ? { frameRate:24 } : {}), bitrate:Math.round(OW * OH * 30 * 0.2), forceTranscode:true, processedWidth:OW, processedHeight:OH,
+        process:(sample) => { sample.draw(tctx, 0, 0, W, H); R2.render(tmp, W, H, P, ON, sample.timestamp, FG); return ocv; } },
       audio });
     if (!conv.isValid) throw new Error('この動画は書き出せません（' + conv.discardedTracks.map(d => d.reason).join(', ') + '）');
     const aDrop = conv.discardedTracks.filter(d => d.track && d.track.isAudioTrack && d.track.isAudioTrack());
@@ -462,12 +499,12 @@ $('exp').addEventListener('click', async () => {
     conv.onProgress = (p, t) => { $('xb').style.width = Math.round(p * 100) + '%'; const el = (Date.now() - t0) / 1000, rest = p > 0.02 ? el * (1 - p) / p : 0; $('xs').textContent = Math.round(p * 100) + '% ・ ' + fmt(t) + ' / ' + fmt(dur) + (rest ? ' ・ 残り約' + Math.ceil(rest) + '秒' : ''); };
     await conv.execute(); conv = null;
     const blob = new Blob([output.target.buffer], { type:webm ? 'video/webm' : mov ? 'video/quicktime' : 'video/mp4' }), sec = ((Date.now() - t0) / 1000).toFixed(1);
-    $('xt').textContent = 'できました'; $('xs').textContent = W + '×' + H + ' ・ ' + (blob.size / 1048576).toFixed(1) + 'MB ・ ' + sec + '秒' + (at ? (aNote ? ' ・ ' + aNote : ' ・ 音声あり') : ' ・ 元の動画に音声なし'); $('xb').style.width = '100%';
+    $('xt').textContent = 'できました'; $('xs').textContent = OW + '×' + OH + ' ・ ' + (blob.size / 1048576).toFixed(1) + 'MB ・ ' + sec + '秒' + (at ? (aNote ? ' ・ ' + aNote : ' ・ 音声あり') : ' ・ 元の動画に音声なし'); $('xb').style.width = '100%';
     xa.innerHTML = ''; const sv = document.createElement('button'); sv.className = 'pill pri'; sv.type = 'button'; sv.textContent = '写真に保存'; sv.style.flex = '1';
     sv.addEventListener('click', async () => { const ok = await saveFile(blob, 'film-movie_' + stamp() + (webm ? '.webm' : mov ? '.mov' : '.mp4')); if (ok) $('xm').hidden = true; });   // 共有シートは押した直後しか開けないので、ボタンで
     const cl = document.createElement('button'); cl.className = 'btn'; cl.type = 'button'; cl.textContent = '閉じる'; cl.addEventListener('click', () => { $('xm').hidden = true; });
     xa.appendChild(sv); xa.appendChild(cl);
-    window.__lastExport = { W, H, size:blob.size, sec:+sec, codec, audioIn:ac, audioOut:aNote || (at ? (audio.codec || 'copy') : 'none'), mov }; window.__fmBlob = blob;
+    window.__lastExport = { W:OW, H:OH, inner:[W, H], size:blob.size, sec:+sec, codec, audioIn:ac, audioOut:aNote || (at ? (audio.codec || 'copy') : 'none'), mov }; window.__fmBlob = blob;
   }catch(e){
     conv = null; console.error(e); if (e && e.name === 'ConversionCanceledError') return;
     $('xt').textContent = '書き出せませんでした'; $('xs').textContent = (e && e.message) || String(e); window.__lastExport = { error:String(e && e.message || e) };
