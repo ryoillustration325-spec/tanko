@@ -30,7 +30,8 @@
   .pill:disabled{opacity:.4}
   .pill input[type=file]{position:absolute; inset:0; opacity:0; cursor:pointer; font-size:100px}
   .stage{position:relative; min-height:0; margin:0 12px; border-radius:14px; background:#070706; overflow:hidden; display:flex; align-items:center; justify-content:center; touch-action:none}
-  #gl{max-width:100%; max-height:100%; display:block}
+  #gl{max-width:100%; max-height:100%; display:block; transform-origin:50% 50%}
+  .zchip{position:absolute; right:10px; bottom:10px; z-index:3; padding:4px 9px; border-radius:99px; background:rgba(0,0,0,.55); color:#ece8df; font-size:12px; pointer-events:none}
   .chip{position:absolute; top:10px; left:10px; font-size:11px; padding:4px 10px; border-radius:14px; background:rgba(18,17,16,.72); border:1px solid rgba(255,255,255,.1); color:var(--ink)}
   .chip[hidden]{display:none}
   .drop{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; padding:24px; color:var(--muted); font-size:13px}
@@ -91,6 +92,7 @@
     <canvas id="gl"></canvas>
     <div class="chip num" id="info" hidden></div>
     <div class="badge" id="badge">元の動画</div>
+    <div class="zchip num" id="zc" hidden></div>
     <label class="drop" id="drop">
       <span class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span>
       <span>動画を選んでください</span>
@@ -327,8 +329,18 @@ video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:
 const fcv = document.createElement('canvas'), fctx = fcv.getContext('2d');   // コマはいったん2Dの画面に描いてからGPUへ（iPhoneで黒くならないように）
 let url = null, showOrig = false, need = false;
 function fmt(t){ t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
-function previewSize(){ const w = video.videoWidth, h = video.videoHeight, st_ = $('stage'), dpr = Math.min(2, window.devicePixelRatio || 1), m = Math.min(video.paused ? 1280 : 960, Math.round(Math.max(st_.clientWidth, st_.clientHeight) * dpr)), k = Math.min(1, m / Math.max(w, h)); return [Math.max(2, Math.round(w * k / 2) * 2), Math.max(2, Math.round(h * k / 2) * 2)]; }
+function previewSize(){ const w = video.videoWidth, h = video.videoHeight, st_ = $('stage'), dpr = Math.min(2, window.devicePixelRatio || 1), m = Math.min(video.paused ? Math.min(ZM.cap, Math.round(1280 * Math.max(1, ZM.z))) : 960, Math.round(Math.max(st_.clientWidth, st_.clientHeight) * dpr * (video.paused ? Math.max(1, ZM.z) : 1))), k = Math.min(1, m / Math.max(w, h)); return [Math.max(2, Math.round(w * k / 2) * 2), Math.max(2, Math.round(h * k / 2) * 2)]; }
 const OFF = { fs:0, gl:0, mv:0, lk:0 };
+// 拡大：ピンチで拡大、1本指で移動、ダブルタップで拡大／戻す。止めている間だけ、拡大率に合わせて細かく描き直す（再生中は軽いまま）
+const ZM = { z:1, x:0, y:0, cap:2160 };   /* 上限は書き出しと同じくらいの大きさまで（iPhoneのメモリに収まる範囲） */
+if (GLR) ZM.cap = Math.min(ZM.cap, GLR.gl.getParameter(GLR.gl.MAX_TEXTURE_SIZE));
+function zApply(){ const c = $('gl'), st_ = $('stage'); if (ZM.z <= 1.001){ ZM.z = 1; ZM.x = ZM.y = 0; }
+  const mx = Math.max(0, (c.clientWidth * ZM.z - st_.clientWidth) / 2), my = Math.max(0, (c.clientHeight * ZM.z - st_.clientHeight) / 2);
+  ZM.x = Math.max(-mx, Math.min(mx, ZM.x)); ZM.y = Math.max(-my, Math.min(my, ZM.y));
+  c.style.transform = ZM.z > 1 ? 'translate(' + ZM.x + 'px,' + ZM.y + 'px) scale(' + ZM.z + ')' : '';
+  c.style.willChange = ZM.z > 1 ? 'transform' : ''; $('zc').hidden = ZM.z <= 1; $('zc').textContent = '×' + ZM.z.toFixed(1); }
+let zT = 0; function zSharp(){ clearTimeout(zT); zT = setTimeout(() => { if (video.paused) paint(); }, 160); }
+function zReset(){ ZM.z = 1; zApply(); zSharp(); }
 function paint(){ if (!GLR || !video.videoWidth) return; const [w, h] = previewSize(); try{ if (fcv.width !== w || fcv.height !== h){ fcv.width = w; fcv.height = h; } fctx.drawImage(video, 0, 0, w, h); GLR.render(fcv, w, h, st.P, showOrig ? OFF : st.on, video.currentTime); }catch(e){ console.error(e); }
   $('tm').textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration); if (video.duration) $('seek').value = Math.round(video.currentTime / video.duration * 1000); }
 function redraw(){ if (video.paused && !need){ need = true; requestAnimationFrame(() => { need = false; paint(); }); } }
@@ -337,9 +349,9 @@ $('seek').addEventListener('input', () => { if (video.duration) video.currentTim
 video.addEventListener('seeked', () => paint());
 $('play').addEventListener('click', () => { if (!video.src) return; if (video.paused) video.play(); else video.pause(); });
 video.addEventListener('play', () => { $('playIco').innerHTML = '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>'; });
-video.addEventListener('pause', () => { $('playIco').innerHTML = '<path d="M7 5v14l12-7z"/>'; paint(); });
+video.addEventListener('pause', () => { $('playIco').innerHTML = '<path d="M7 5v14l12-7z"/>'; paint(); });   // 止めたら拡大率に合わせて細かく描き直す
 function openVideo(f){
-  if (!f) return; window.__file = f; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f); video.src = url;
+  if (!f) return; zReset(); window.__file = f; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f); video.src = url;
   let shown = false;
   const ready = () => { if (shown || !video.videoWidth) return; shown = true; $('drop').hidden = true; $('exp').disabled = false;
     $('info').hidden = false; $('info').textContent = video.videoWidth + '×' + video.videoHeight + ' ・ ' + fmt(video.duration);
@@ -352,9 +364,25 @@ function openVideo(f){
 }
 ['file', 'file2'].forEach(id => $(id).addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) openVideo(f); e.target.value = ''; }));
 // 長押しで元の動画
+(function(){ const v = $('stage'); let p0 = null, last = 0;
+  const d2 = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mid = (a, b) => [(a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2];
+  v.addEventListener('touchstart', (e) => { if (!video.src) return; const t = e.touches;
+    if (t.length === 2){ p0 = { d:d2(t[0], t[1]), m:mid(t[0], t[1]), z:ZM.z, x:ZM.x, y:ZM.y, pinch:true }; }
+    else if (t.length === 1){ p0 = { m:[t[0].clientX, t[0].clientY], x:ZM.x, y:ZM.y, pinch:false };
+      const now = Date.now(); if (now - last < 300){ const r = v.getBoundingClientRect(), cx = t[0].clientX - r.left - r.width / 2, cy = t[0].clientY - r.top - r.height / 2;
+        if (ZM.z > 1) zReset(); else { ZM.z = 2.5; ZM.x = -cx * 1.5; ZM.y = -cy * 1.5; zApply(); zSharp(); } last = 0; } else last = now; } }, { passive:true });
+  v.addEventListener('touchmove', (e) => { if (!p0) return; const t = e.touches;
+    if (p0.pinch && t.length === 2){ const r = v.getBoundingClientRect(), m = mid(t[0], t[1]), nz = Math.max(1, Math.min(6, p0.z * d2(t[0], t[1]) / p0.d)), k = nz / p0.z;
+      const ox = p0.m[0] - r.left - r.width / 2, oy = p0.m[1] - r.top - r.height / 2;
+      ZM.z = nz; ZM.x = ox - (ox - p0.x) * k + (m[0] - p0.m[0]); ZM.y = oy - (oy - p0.y) * k + (m[1] - p0.m[1]); zApply(); }
+    else if (!p0.pinch && t.length === 1 && ZM.z > 1){ ZM.x = p0.x + t[0].clientX - p0.m[0]; ZM.y = p0.y + t[0].clientY - p0.m[1]; zApply(); } }, { passive:true });
+  const end = (e) => { if (!p0) return; if (e.touches.length === 0){ if (p0.pinch || ZM.z > 1) zSharp(); p0 = null; } else if (e.touches.length === 1 && p0.pinch){ const t = e.touches[0]; p0 = { m:[t.clientX, t.clientY], x:ZM.x, y:ZM.y, pinch:false }; } };
+  v.addEventListener('touchend', end); v.addEventListener('touchcancel', end);
+  v.addEventListener('wheel', (e) => { if (!video.src) return; e.preventDefault(); ZM.z = Math.max(1, Math.min(6, ZM.z * Math.exp(-e.deltaY * 0.002))); zApply(); zSharp(); }, { passive:false });
+  window.addEventListener('resize', zApply); })();
 (function(){ const v = $('stage'); let hold = 0;
   const on = () => { showOrig = true; $('badge').classList.add('on'); paint(); }, off = () => { clearTimeout(hold); if (showOrig){ showOrig = false; $('badge').classList.remove('on'); paint(); } };
-  v.addEventListener('touchstart', () => { if (!video.src) return; hold = setTimeout(on, 300); }, { passive:true }); v.addEventListener('touchend', off); v.addEventListener('touchcancel', off); v.addEventListener('touchmove', () => clearTimeout(hold), { passive:true });
+  v.addEventListener('touchstart', (e) => { if (!video.src) return; clearTimeout(hold); if (e.touches.length === 1) hold = setTimeout(on, 300); }, { passive:true }); v.addEventListener('touchend', off); v.addEventListener('touchcancel', off); v.addEventListener('touchmove', () => clearTimeout(hold), { passive:true });
   v.addEventListener('mousedown', () => { if (!video.src) return; hold = setTimeout(on, 300); }); window.addEventListener('mouseup', off); })();
 
 // ---------- 画面（パターン・項目・スライダー） ----------
