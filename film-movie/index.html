@@ -71,6 +71,7 @@
   .swc.pick{background:conic-gradient(#e66,#ec6,#6c6,#6ce,#66e,#e6e,#e66); overflow:hidden}
   .swc.pick input{position:absolute; inset:0; opacity:0; width:100%; height:100%; border:0; padding:0; cursor:pointer}
   .seg.rat button{flex:1 1 18%}
+  .xph{display:flex; align-items:center; gap:10px; margin:2px 0 6px} .xph b{flex:1; text-align:center; font-size:15px}
   .seg button.on{background:var(--surface2); color:var(--ink); box-shadow:0 0 0 1px var(--line)}
   .more{width:100%; margin:6px 0 2px; padding:9px; border-radius:10px; border:1px dashed var(--line); background:transparent; color:var(--muted); font:inherit; font-size:12px; cursor:pointer}
   .hint{font-size:11px; color:var(--faint); margin:6px 2px; line-height:1.65}
@@ -107,6 +108,7 @@
     </label>
   </div>
   <div class="panel">
+   <div id="edit">
     <div class="transport">
       <button class="ib" id="play" type="button" aria-label="再生"><svg viewBox="0 0 24 24" id="playIco"><path d="M7 5v14l12-7z"/></svg></button>
       <input type="range" id="seek" min="0" max="1000" value="0" aria-label="再生位置">
@@ -117,9 +119,18 @@
     <div class="pats" id="pats"></div>
     <div class="pnote" id="pnote"></div>
     <div id="groups"></div>
-    <div class="sect">書き出し</div>
+   </div>
+   <div id="xp" hidden>
+    <div class="xph"><button class="ib" id="xback" type="button" aria-label="戻る"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button><b>フチのオプション</b><button class="pill pri" id="xgo" type="button">書き出す</button></div>
+    <div class="sect">カラー</div><div class="swr" id="xsw"></div>
+    <div class="row"><div class="rowh"><span>線幅</span><span class="v num" id="xwv">0</span></div><input type="range" id="xw" min="0" max="100" value="0"><div class="ends"><span>なし</span><span>太い</span></div></div>
+    <div class="seg" id="xm2"><button type="button" data-v="add">外に足す</button><button type="button" data-v="fit">映像を縮める</button></div>
+    <div class="sect">フチのサイズ</div><div class="seg rat" id="xr"></div>
+    <div class="hint">フチには加工（粒子・ちらつき・光漏れなど）は入りません。比率を選ぶと足りない分を上下か左右にベタ塗りで足し、映像は切りません。外に足す＝全体が大きくなる。映像を縮める＝仕上がりの長辺は元のまま。</div>
+    <div class="sect">書き出しの大きさ</div>
     <div class="seg" id="segRes"><button type="button" data-v="orig">元の大きさ</button><button type="button" data-v="1080" class="on">1080p まで</button><button type="button" data-v="720">720p まで</button></div>
     <div class="hint">iPhoneでは「1080p まで」がおすすめです。音声は元の動画のまま入ります。</div>
+   </div>
   </div>
 </div>
 <div class="modal" id="xm" hidden><div class="pane"><h3 id="xt">書き出し中…</h3><div class="hint" id="xs">準備中</div><div class="bar"><i id="xb"></i></div><div class="rrow" id="xa"></div></div></div>
@@ -149,13 +160,7 @@ const GROUPS = [
   { key:'gl', title:'光彩', sub:'明るい所から光がにじむ（白飛びしていない明るい所も光る）', basic:4,
     seg:['glS', [['bloom','ブルーム'], ['diff','拡散'], ['hal','ハレーション'], ['motion','モーション'], ['streak','ストリーク']]],
     sl:[['glA','光彩','なし','強い'],['glR','範囲','明るい所だけ','広く'],['glP','スプレッド','狭い','広い'],['glRed','縁の赤いにじみ','なし','強い'],['glW','暖かさ','寒色','暖色'],['glAng','流れる向き（モーション・ストリーク）','横','縦'],['glB','光の呼吸','一定','ゆっくり揺らぐ']],
-    note:'ブルーム：明るい所がやわらかく光る。拡散：芯を残して全体を柔らかくぼかし、色の濃いにじみを重ねる。ハレーション：明るい縁が黄〜赤ににじむ。モーション・ストリーク：明るい所が流れる。光の色は、その場所の光の色のままです。光の呼吸：光彩の強さを数%だけゆっくり上下させます（映写のような揺らぎ）。' },
-  { key:'fr', title:'フチ', sub:'書き出しの比率に合わせて、足りない分をベタ塗りで足す', basic:1, keepOn:1,
-    swatch:['frC', ['#ffffff', '#c8c8c8', '#7a7a7a', '#474747', '#000000', '#121212', '#3b2f2c', '#8b5a3c']],
-    seg:['frM', [['add','外に足す'], ['fit','映像を縮める']]],
-    sl:[['frW','線幅','なし','太い']],
-    seg2:['frR', [['eq','均等'], ['1:1','1:1'], ['2:3','2:3'], ['3:2','3:2'], ['4:5','4:5'], ['3:4','3:4'], ['5:4','5:4'], ['9:16','9:16'], ['2:1','2:1']]],
-    note:'フチには加工（粒子・ちらつき・光漏れなど）は入りません。外に足す＝映像はそのままで全体が大きくなる。映像を縮める＝仕上がりの長辺は元のままで、フチの分だけ映像が小さくなる（線幅を太くしても大きさが変わらない）。線幅は四辺に同じ幅を足し、比率を選ぶと足りない分を上下か左右に足します。映像は切りません。いちばん右の丸で好きな色も選べます。' }
+    note:'ブルーム：明るい所がやわらかく光る。拡散：芯を残して全体を柔らかくぼかし、色の濃いにじみを重ねる。ハレーション：明るい縁が黄〜赤ににじむ。モーション・ストリーク：明るい所が流れる。光の色は、その場所の光の色のままです。光の呼吸：光彩の強さを数%だけゆっくり上下させます（映写のような揺らぎ）。' }
 ];
 const LS = 'filmmovie-v1';
 let st = null; try{ st = JSON.parse(localStorage.getItem(LS)); }catch(e){}
@@ -447,6 +452,27 @@ function renderGroups(){ const box = $('groups'); box.innerHTML = '';
     const nt = document.createElement('div'); nt.className = 'hint'; nt.textContent = g.note + '（スライダーをダブルタップで初期値）'; body.appendChild(nt);
     box.appendChild(el); });
 }
+// ---------- 書き出し前のフチのオプション（Lightroomの書き出しと同じ流れ）----------
+const FR_LIST = [['none','なし'], ['eq','均等'], ['1:1','1:1'], ['2:3','2:3'], ['3:2','3:2'], ['4:5','4:5'], ['3:4','3:4'], ['5:4','5:4'], ['9:16','9:16'], ['2:1','2:1']];
+const FR_COL = ['#ffffff', '#c8c8c8', '#7a7a7a', '#474747', '#000000', '#121212', '#3b2f2c', '#8b5a3c'];
+function buildXP(){
+  const row = $('xsw'); row.innerHTML = '';
+  const lb = document.createElement('label'); lb.className = 'swc pick'; const cp = document.createElement('input'); cp.type = 'color'; cp.value = st.P.frC || '#ffffff'; lb.appendChild(cp);
+  const mark = () => { const cc = (st.P.frC || '').toLowerCase(); row.querySelectorAll('.swc').forEach(e => { if (e.dataset.c) e.classList.toggle('on', e.dataset.c === cc); }); const cust = !FR_COL.includes(cc); lb.classList.toggle('on', cust); lb.style.background = cust ? st.P.frC : ''; };
+  FR_COL.forEach(c => { const e = document.createElement('button'); e.type = 'button'; e.className = 'swc'; e.dataset.c = c; e.style.background = c; e.setAttribute('aria-label', c); e.onclick = () => { st.P.frC = c; mark(); save(); redraw(); }; row.appendChild(e); });
+  cp.oninput = () => { st.P.frC = cp.value; mark(); redraw(); }; cp.onchange = () => save(); row.appendChild(lb); mark();
+  $('xw').value = st.P.frW || 0; $('xwv').textContent = st.P.frW || 0;
+  $('xm2').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (st.P.frM || 'add')));
+  const xr = $('xr'); xr.innerHTML = ''; const cur = st.on.fr ? (st.P.frR || 'eq') : 'none';
+  FR_LIST.forEach(it => { const b = document.createElement('button'); b.type = 'button'; b.textContent = it[1]; if (it[0] === cur) b.className = 'on';
+    b.onclick = () => { if (it[0] === 'none') st.on.fr = 0; else { st.on.fr = 1; st.P.frR = it[0]; } xr.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save(); redraw(); }; xr.appendChild(b); });
+}
+$('xw').addEventListener('input', () => { st.P.frW = +$('xw').value; $('xwv').textContent = st.P.frW; if (!st.on.fr){ st.on.fr = 1; st.P.frR = 'eq'; buildXP(); } redraw(); });
+$('xw').addEventListener('change', () => save());
+$('xm2').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { st.P.frM = b.dataset.v; $('xm2').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save(); redraw(); }));
+function xpOpen(v){ $('edit').hidden = v; $('xp').hidden = !v; $('exp').style.display = v ? 'none' : ''; $('pick').style.display = v ? 'none' : ''; if (v){ video.pause(); buildXP(); $('xp').parentNode.scrollTop = 0; } }
+$('exp').addEventListener('click', () => { if (window.__file) xpOpen(true); });
+$('xback').addEventListener('click', () => xpOpen(false));
 $('segRes').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === (st.res || '1080')); b.addEventListener('click', () => { st.res = b.dataset.v; save(); $('segRes').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }); });
 renderPats(); renderGroups();
 (function(){ let hidAt = 0; document.addEventListener('visibilitychange', () => { if (document.hidden){ hidAt = Date.now(); video.pause(); } else if (hidAt && Date.now() - hidAt > 30000){ for (const k in openG) delete openG[k]; for (const k in openMore) delete openMore[k]; renderGroups(); } }); })();   // 戻った時は項目を閉じる（設定はそのまま）
@@ -459,7 +485,7 @@ async function saveFile(blob, name){
   if (file && navigator.canShare && navigator.canShare({ files:[file] })){ try{ await navigator.share({ files:[file] }); return true; }catch(e){ if (e && e.name === 'AbortError') return false; } }
   const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
 }
-$('exp').addEventListener('click', async () => {
+$('xgo').addEventListener('click', async () => {
   const F = window.__file; if (!F) return; video.pause();
   $('xm').hidden = false; $('xt').textContent = '書き出し中…'; $('xs').textContent = '準備中'; $('xb').style.width = '0%';
   const xa = $('xa'); xa.innerHTML = ''; const cb = document.createElement('button'); cb.className = 'btn'; cb.type = 'button'; cb.textContent = '中止'; cb.addEventListener('click', () => { if (conv){ try{ conv.cancel(); }catch(e){} } $('xm').hidden = true; }); xa.appendChild(cb);
