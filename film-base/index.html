@@ -352,44 +352,46 @@ var FB = (function(){
       for (x = 0; x < w; x++){ var fx = (x + 0.5) / f - 0.5; if (fx < 0) fx = 0; var x0 = fx | 0, x1 = Math.min(w2 - 1, x0 + 1), ax = fx - x0;
         U[y * w + x] = (O[y0 * w2 + x0] * (1 - ax) + O[y0 * w2 + x1] * ax) * (1 - ay) + (O[y1 * w2 + x0] * (1 - ax) + O[y1 * w2 + x1] * ax) * ay; } }
     return U; }
-  function filmSoft(src, w, h, L, P){
+  function filmSoft(src, w, h, L, P, X){   // X：帯に分けて処理するときの受け渡し（大きな書き出し用）
     var n = w * h, s = L / 2000, i, c, amt = P.fsA / 100, halo = Math.min(1, P.fsE / 100 * (0.4 + 1.2 * amt)), spill = P.fsR / 100, rad = 4 + 8 * P.fsR / 100, fine = P.fsF / 100, col = P.fsC / 100;
     var ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     for (i = 0; i < n; i++){ ch[0][i] = src[i * 4] / 255; ch[1][i] = src[i * 4 + 1] / 255; ch[2][i] = src[i * 4 + 2] / 255; }
     // ⓪ 全体のゆるいピンボケ：レンズのぼけと同じ円形の形で、光の量（線形）のまま広げる。被写体が崩れない範囲（長辺の0〜0.3%）
     // くっきりを重ねる（レイヤー方式）：大きくぼかした像を下に敷き、ずらしたその上に、ぼけていない元の像を半透明で重ねる。輪郭ははっきり、まわりだけ柔らかい
-    var lyK = (P.fsK || 0) / 100, SHP = null; if (lyK > 0) SHP = [ch[0].slice(), ch[1].slice(), ch[2].slice()];
+    var lyK = (P.fsK || 0) / 100, SHP = lyK > 0;   /* くっきりの像は元の画素（src）から直接読む（写しを持たずにメモリを節約） */
     var dR = (P.fsD || 0) / 100 * (lyK > 0 ? 0.01 : 0.003) * L, dK = P.fsDk == null ? 1 : P.fsDk / 100, b0 = 0, w0 = 1;
     function pc(A, p){ var hs = new Uint32Array(1024), t, tot = 0, acc = 0; for (t = 0; t < A.length; t += 3){ var v = A[t]; hs[v <= 0 ? 0 : v >= 1 ? 1023 : (v * 1023) | 0]++; tot++; } for (t = 0; t < 1024; t++){ acc += hs[t]; if (acc >= tot * p) return t / 1023; } return 1; }
     function lum(){ var Y = new Float32Array(n); for (var q = 0; q < n; q++) Y[q] = 0.2126 * ch[0][q] + 0.7152 * ch[1][q] + 0.0722 * ch[2][q]; return Y; }
     if (dR > 0.35){
-      if (dK > 0){ var Y0 = lum(); b0 = pc(Y0, 0.01); w0 = pc(Y0, 0.995); }
+      if (dK > 0){ if (X){ b0 = X.b0; w0 = X.w0; } else { var Y0 = lum(); b0 = pc(Y0, 0.01); w0 = pc(Y0, 0.995); Y0 = null; } }
       var dLin = P.fsDl == null ? 0.2 : P.fsDl / 100;   // 見た目の明るさでぼかす（もやにならない）。光の量のままの広がりは2割だけ混ぜて、明るい所を自然に
-      for (c = 0; c < 3; c++){ var G0 = discBlur(ch[c], w, h, dR), lin = null, D = null; if (dLin > 0){ lin = new Float32Array(n); for (i = 0; i < n; i++) lin[i] = s2lf(ch[c][i]); D = discBlur(lin, w, h, dR); }
-        for (i = 0; i < n; i++) ch[c][i] = D ? G0[i] * (1 - dLin) + l2s(D[i]) * dLin : G0[i]; }
+      var lin = dLin > 0 ? new Float32Array(n) : null;   /* 作業用は1枚を使い回す */
+      for (c = 0; c < 3; c++){ var G0 = discBlur(ch[c], w, h, dR), D = null; if (lin){ for (i = 0; i < n; i++) lin[i] = s2lf(ch[c][i]); D = discBlur(lin, w, h, dR); }
+        for (i = 0; i < n; i++) ch[c][i] = D ? G0[i] * (1 - dLin) + l2s(D[i]) * dLin : G0[i]; G0 = D = null; }
+      lin = null;
     }
     // ⓪' ずれた二重像：少しずらした同じ像が薄く重なる（手ぶれやシャッター中の揺れ）。見た目の明るさで混ぜる
     var gD_ = (P.fsG || 0) / 100 * 0.008 * L;
     if (gD_ > 0.3){ var ga_ = ((P.fsGd || 0) / 100) * Math.PI / 2, gdx = Math.sin(ga_) * gD_, gdy = Math.cos(ga_) * gD_, gw_ = lyK > 0 ? 1 : 0.32;   // レイヤー方式では、ぼかした下の像だけをずらす
-      for (c = 0; c < 3; c++){ var S_ = ch[c], T_ = new Float32Array(n);
+      var T_ = new Float32Array(n); for (c = 0; c < 3; c++){ var S_ = ch[c];
         for (var yy = 0; yy < h; yy++){ var fy_ = yy - gdy; if (fy_ < 0) fy_ = 0; if (fy_ > h - 1.001) fy_ = h - 1.001; var y0_ = fy_ | 0, ay_ = fy_ - y0_;
           for (var xx = 0; xx < w; xx++){ var fx_ = xx - gdx; if (fx_ < 0) fx_ = 0; if (fx_ > w - 1.001) fx_ = w - 1.001; var x0_ = fx_ | 0, ax_ = fx_ - x0_, q_ = y0_ * w + x0_;
             T_[yy * w + xx] = (S_[q_] * (1 - ax_) + S_[q_ + 1] * ax_) * (1 - ay_) + (S_[q_ + w] * (1 - ax_) + S_[q_ + w + 1] * ax_) * ay_; } }
-        for (i = 0; i < n; i++) S_[i] = S_[i] * (1 - gw_) + T_[i] * gw_; } }
+        for (i = 0; i < n; i++) S_[i] = S_[i] * (1 - gw_) + T_[i] * gw_; } T_ = null; }
     if (halo > 0){
       var r = Math.max(1, Math.round(s * 2.5));
       for (c = 0; c < 3; c++){ var x = ch[c], B = gaussS(x, w, h, Math.max(0.5, s * 0.8)), MX = maxMin(B, w, h, r, true), MN = maxMin(B, w, h, r, false);
-        for (i = 0; i < n; i++){ var v = x[i], cl = v > MX[i] ? MX[i] : v < MN[i] ? MN[i] : v; x[i] = v + (cl - v) * halo; }   // ①細い縁取り：近くの明るさの範囲に収める
+        for (i = 0; i < n; i++){ var v = x[i], cl = v > MX[i] ? MX[i] : v < MN[i] ? MN[i] : v; x[i] = v + (cl - v) * halo; } B = MX = MN = null;   // ①細い縁取り：近くの明るさの範囲に収める
         var F1 = gaussS(x, w, h, Math.max(0.4, s * 0.6)); for (i = 0; i < n; i++) x[i] -= (x[i] - F1[i]) * 0.5 * halo;          // デジタルの切れ（いちばん細かい帯）を少し落とす
-        var li = new Float32Array(n); for (i = 0; i < n; i++) li[i] = s2lf(x[i]);
+        var li = F1; F1 = null; for (i = 0; i < n; i++) li[i] = s2lf(x[i]);   /* 使い終わった配列をそのまま使う */
         var b1 = blur(li, w, h, s * 3), b2 = blur(li, w, h, s * 14);
-        for (i = 0; i < n; i++){ var lv = li[i] - (b1[i] - b2[i]) * 0.45 * halo; x[i] = l2s(lv < 0 ? 0 : lv); } }                // ①広い縁取り（明瞭度の縁）を帯ごと弱める
+        for (i = 0; i < n; i++){ var lv = li[i] - (b1[i] - b2[i]) * 0.45 * halo; x[i] = l2s(lv < 0 ? 0 : lv); } li = b1 = b2 = null; }                // ①広い縁取り（明瞭度の縁）を帯ごと弱める
     }
     if (spill > 0 && amt > 0){
       var a = 0.36 * spill * amt;
-      for (c = 0; c < 3; c++){ var y2 = ch[c], li2 = new Float32Array(n); for (i = 0; i < n; i++) li2[i] = s2lf(y2[i]);
+      var li2 = new Float32Array(n); for (c = 0; c < 3; c++){ var y2 = ch[c]; for (i = 0; i < n; i++) li2[i] = s2lf(y2[i]);
         var t = blur(li2, w, h, s * rad);
-        for (i = 0; i < n; i++){ var d = t[i] - li2[i], lv2 = li2[i] + (d > 0 ? d * a * 1.6 : d * a * 0.25); y2[i] = l2s(lv2); } }      // ②明るい方から暗い方へ光が回り込む（芯は残す）
+        for (i = 0; i < n; i++){ var d = t[i] - li2[i], lv2 = li2[i] + (d > 0 ? d * a * 1.6 : d * a * 0.25); y2[i] = l2s(lv2); } t = null; } li2 = null;      // ②明るい方から暗い方へ光が回り込む（芯は残す）
     }
     if (fine > 0 && amt > 0){
       var Y = new Float32Array(n); for (i = 0; i < n; i++) Y[i] = 0.2126 * ch[0][i] + 0.7152 * ch[1][i] + 0.0722 * ch[2][i];
@@ -401,19 +403,55 @@ var FB = (function(){
       var sg = Math.max(0.6, s * (1.5 + 2 * col + 6 * col * col * col)), BR2 = gaussS(CR, w, h, sg), BB2 = gaussS(CB, w, h, sg), kc = Math.min(1, col);
       for (i = 0; i < n; i++){ var R = YY[i] + CR[i] + (BR2[i] - CR[i]) * kc, Bb = YY[i] + CB[i] + (BB2[i] - CB[i]) * kc; ch[0][i] = R; ch[2][i] = Bb; ch[1][i] = (YY[i] - 0.2126 * R - 0.0722 * Bb) / 0.7152; } }   // ④色の境目だけにじむ
     if (SHP){   // くっきりの像は最後に重ねる（他の柔らかさは下の像だけにかかる）
-      for (c = 0; c < 3; c++){ var S2 = ch[c], H2 = SHP[c]; for (i = 0; i < n; i++) S2[i] = S2[i] * (1 - lyK) + H2[i] * lyK; } SHP = null; }
+      for (c = 0; c < 3; c++){ var S2 = ch[c]; for (i = 0; i < n; i++) S2[i] = S2[i] * (1 - lyK) + (src[i * 4 + c] / 255) * lyK; } SHP = null; }
+    if (X){   // 帯の内側だけを控えに書き、黒と白の戻し（画面全体の分布で決まる）は最後にまとめて行う
+      var r0 = X.i0 * w, r1 = X.i1 * w, base = X.off * w, Q = X.buf, hs = X.hist;
+      for (i = r0; i < r1; i++){ var g = base + i, R0 = ch[0][i], G0_ = ch[1][i], B0_ = ch[2][i];
+        if (hs && g % 3 === 0){ var yv = Math.fround(0.2126 * R0 + 0.7152 * G0_ + 0.0722 * B0_); hs[yv <= 0 ? 0 : yv >= 1 ? 1023 : (yv * 1023) | 0]++; X.tot++; }
+        Q[g * 3] = q16(R0); Q[g * 3 + 1] = q16(G0_); Q[g * 3 + 2] = q16(B0_); }
+      return null; }
     if (dR > 0.35 && dK > 0){ var Y1 = lum(), b1 = pc(Y1, 0.01), w1 = pc(Y1, 0.995);   // ぼかしと柔らかさで浮いた黒（と沈んだ白）を、元の写真の黒と白に戻す。画面全体で1本の曲線なので縁取りは出ない（もやに見えないように）
       if (w1 - b1 > 0.05){ var scl = (w0 - b0) / (w1 - b1); for (i = 0; i < n; i++){ var yb = Y1[i], yt = yb + (b0 + (yb - b1) * scl - yb) * dK, rr_ = yb > 1e-4 ? Math.max(0, yt) / yb : 1; ch[0][i] *= rr_; ch[1][i] *= rr_; ch[2][i] *= rr_; } } }
     var o = new Uint8ClampedArray(src.length);
     for (i = 0; i < n; i++){ o[i * 4] = ch[0][i] * 255 + 0.5; o[i * 4 + 1] = ch[1][i] * 255 + 0.5; o[i * 4 + 2] = ch[2][i] * 255 + 0.5; o[i * 4 + 3] = 255; }
     return o;
   }
+  function q16(v){ v = (v + 0.5) * 32767.5; return v <= 0 ? 0 : v >= 65535 ? 65535 : (v + 0.5) | 0; }
+  function u16(q){ return q / 32767.5 - 0.5; }
+  function supB(sg){ if (sg < 0.3) return 0; if (sg < 1.5) return Math.ceil(sg * 3); var t = 0; boxes(sg).forEach(function(r){ t += Math.max(0, Math.round(r)); }); return t; }
+  // 大きな写真は横長の帯に分けて柔らかさをかける（メモリの山を小さくする）。上下は効果の届く範囲より広く重ねて計算し、重ねた分は捨てるので、つなぎ目は出ない
+  function filmSoftBig(src, w, h, L, P){
+    if (w * h <= 4.2e6) return filmSoft(src, w, h, L, P);
+    var s = L / 2000, amt = P.fsA / 100, halo = Math.min(1, P.fsE / 100 * (0.4 + 1.2 * amt)), spill = P.fsR / 100, rad = 4 + 8 * P.fsR / 100, fine = P.fsF / 100, col = P.fsC / 100;
+    var lyK = (P.fsK || 0) / 100, dR = (P.fsD || 0) / 100 * (lyK > 0 ? 0.01 : 0.003) * L, dK = P.fsDk == null ? 1 : P.fsDk / 100, gD = (P.fsG || 0) / 100 * 0.008 * L;
+    var f = dR > 0.35 ? Math.max(1, Math.floor(dR / 2.5)) : 1, M = 8;
+    if (dR > 0.35) M += Math.ceil(dR) + 3 * f + 2;
+    if (gD > 0.3) M += Math.ceil(gD) + 2;
+    if (halo > 0) M += supB(Math.max(0.5, s * 0.8)) + Math.max(1, Math.round(s * 2.5)) + supB(Math.max(0.4, s * 0.6)) + supB(s * 3) + supB(s * 14);
+    if (spill > 0 && amt > 0) M += supB(s * rad);
+    if (fine > 0 && amt > 0) M += supB(Math.max(0.5, s * 1.4));
+    if (col > 0) M += supB(Math.max(0.6, s * (1.5 + 2 * col + 6 * col * col * col)));
+    var S = Math.max(256, Math.floor((P.__stripPx || 4e6) / w) - 2 * M); if (S >= h) return filmSoft(src, w, h, L, P);
+    var n = w * h, X = { buf:new Uint16Array(n * 3), hist:null, tot:0, b0:0, w0:1 }, rest = dR > 0.35 && dK > 0, i, t;
+    function pcH(hs, tot, p){ var acc = 0; for (var k = 0; k < 1024; k++){ acc += hs[k]; if (acc >= tot * p) return k / 1023; } return 1; }
+    if (rest){ var h0 = new Uint32Array(1024), t0 = 0;   // 元の写真の黒と白（全体の分布）
+      for (i = 0; i < n; i += 3){ var yv = Math.fround(0.2126 * Math.fround(src[i * 4] / 255) + 0.7152 * Math.fround(src[i * 4 + 1] / 255) + 0.0722 * Math.fround(src[i * 4 + 2] / 255)); h0[yv <= 0 ? 0 : yv >= 1 ? 1023 : (yv * 1023) | 0]++; t0++; }
+      X.b0 = pcH(h0, t0, 0.01); X.w0 = pcH(h0, t0, 0.995); X.hist = new Uint32Array(1024); }
+    for (var y0 = 0; y0 < h; y0 += S){ var y1 = Math.min(h, y0 + S), a0 = Math.max(0, y0 - M); a0 -= a0 % f; var a1 = Math.min(h, y1 + M);
+      X.off = a0; X.i0 = y0 - a0; X.i1 = y1 - a0; filmSoft(src.subarray(a0 * w * 4, a1 * w * 4), w, a1 - a0, L, P, X); }
+    var Q = X.buf, o = new Uint8ClampedArray(src.length), sc = 1, b1 = 0, ok = false;
+    if (rest){ b1 = pcH(X.hist, X.tot, 0.01); var w1 = pcH(X.hist, X.tot, 0.995); if (w1 - b1 > 0.05){ ok = true; sc = (X.w0 - X.b0) / (w1 - b1); } }
+    for (i = 0; i < n; i++){ var R = u16(Q[i * 3]), G = u16(Q[i * 3 + 1]), B = u16(Q[i * 3 + 2]);
+      if (ok){ var yb = 0.2126 * R + 0.7152 * G + 0.0722 * B, yt = yb + (X.b0 + (yb - b1) * sc - yb) * dK, rr = yb > 1e-4 ? Math.max(0, yt) / yb : 1; R *= rr; G *= rr; B *= rr; }
+      o[i * 4] = R * 255 + 0.5; o[i * 4 + 1] = G * 255 + 0.5; o[i * 4 + 2] = B * 255 + 0.5; o[i * 4 + 3] = 255; }
+    X = Q = null; return o;
+  }
   // ---- 本体：src（RGBA 8bit、全体W×Hのうち ox,oy から w×h の範囲）を処理して out に書く ----
   function run(src, out, w, h, ox, oy, W, H, sm8, sw, sh, key, P, seed, ov, dep){
     var on = P.on || {}, Mp = maps(key, sm8, sw, sh, P, dep), L = Math.max(W, H), diag = Math.sqrt(W * W + H * H), base = Mp.base;
     if (on.fsoft){   // 輪郭の柔らかさは重いので、同じ写真・同じ範囲・同じ値なら前の結果を使う（他の効果を動かす時に速い）
       var fk = [key, w, h, ox, oy, W, H, P.fsA, P.fsE, P.fsR, P.fsF, P.fsC, P.fsD, P.fsDk, P.fsDl, P.fsG, P.fsGd, P.fsK, src.length, src[0], src[(src.length >> 1) & ~3], src[src.length - 4]].join(',');
-      var fm = memo.fsoftOut; src = (fm && fm.k === fk) ? fm.v : (memo.fsoftOut = { k:fk, v:filmSoft(src, w, h, L, P) }).v; }   // 輪郭の柔らかさは最初に（光の効果や粒子はこの後に乗る）
+      var fm = memo.fsoftOut; src = (fm && fm.k === fk) ? fm.v : w * h > 4.2e6 ? (memo.fsoftOut = null, filmSoftBig(src, w, h, L, P)) : (memo.fsoftOut = { k:fk, v:filmSoft(src, w, h, L, P) }).v; }   /* 書き出しの大きな結果は控えに残さない */   // 輪郭の柔らかさは最初に（光の効果や粒子はこの後に乗る）
     var BR = mk(base.R, sw, sh), BG = mk(base.G, sw, sh), BB = mk(base.B, sw, sh);
     var soft = on.lens ? P.lSoft / 100 * 0.9 : 0, vig = on.lens ? P.lVig / 100 * 0.6 : 0, ca = on.lens ? P.lCA / 100 * 0.0022 : 0;
     var leak = on.leak ? P.kA / 100 * 2.6 : 0, edge = on.leak ? P.kE / 100 * 1.4 : 0;
@@ -661,7 +699,7 @@ function startWorker(){
 }
 function restartWorker(){   // 止まった仕事は、新しい処理係でやり直す
   var pend = jobs; jobs = {}; startWorker();
-  Object.keys(pend).forEach(function(id){ var j = pend[id]; clearTimeout(j.t); if (j.msg && j.copy){ j.msg.buf = j.copy.slice(0).buffer; if (j.ovCopy) j.msg.ov = j.ovCopy.slice(0).buffer; send(j.msg, j.ok, true); } });
+  Object.keys(pend).forEach(function(id){ var j = pend[id]; clearTimeout(j.t); if (j.msg && j.copy){ j.msg.buf = j.copy.slice(0).buffer; if (j.ovCopy) j.msg.ov = j.ovCopy.slice(0).buffer; send(j.msg, j.ok, true); } else j.ok({ fail:1 }); });   /* 大きな書き出しは控えがないので、失敗として知らせる（黙って消えないように） */
 }
 function postSmall(key, data, sw, sh){ SMALLS[key] = { data:data, sw:sw, sh:sh, dep:(SMALLS[key] || {}).dep }; var ks = Object.keys(SMALLS); if (ks.length > 30) delete SMALLS[ks[0]]; wk.postMessage({ type:'small', key:key, data:data, sw:sw, sh:sh }); }
 function postDep(key, dep){ if (SMALLS[key]) SMALLS[key].dep = dep; wk.postMessage({ type:'dep', key:key, dep:dep }); }
@@ -1027,6 +1065,7 @@ function exportOne(i){
     var c = document.createElement('canvas'); c.width = p.W; c.height = p.H; var x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bm, 0, 0, p.W, p.H);
     var d = x.getImageData(0, 0, p.W, p.H), buf = d.data.buffer; d = null;
     return runJob({ type:'run', key:p.key, buf:buf, w:p.W, h:p.H, ox:0, oy:0, W:p.W, H:p.H, P:params(), seed:p.seed + st.seed * 101 }, [buf]).then(function(m){
+      if (m.fail){ c.width = c.height = 1; throw new Error('mem'); }
       x.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h), 0, 0);
       if (i !== cur && p.bm){ if (p.bm.close) p.bm.close(); p.bm = null; }
       return new Promise(function(ok){ c.toBlob(function(bl){ c.width = c.height = 1; ok(new File([bl], p.name.replace(/\.[^.]+$/, '') + '_base.jpg', { type:'image/jpeg' })); }, 'image/jpeg', 0.97); });
@@ -1040,7 +1079,7 @@ function exportList(list){
   (function next(){
     if (k >= list.length){ $('sheet').classList.remove('on'); deliver(files); return; }
     $('pt').textContent = (k + 1) + ' / ' + list.length + ' 枚目'; $('pb').style.width = (k / list.length * 100) + '%';
-    exportOne(list[k]).then(function(f){ files.push(f); k++; $('pb').style.width = (k / list.length * 100) + '%'; setTimeout(next, 30); }).catch(function(){ k++; toast('書き出せなかった写真がありました'); next(); });
+    exportOne(list[k]).then(function(f){ files.push(f); k++; $('pb').style.width = (k / list.length * 100) + '%'; setTimeout(next, 30); }).catch(function(){ k++; toast(list.length > 1 ? '書き出せなかった写真がありました（メモリ不足の可能性。効果を減らすか、アプリを開き直してください）' : 'メモリが足りず書き出せませんでした。効果を減らすか、アプリを開き直してください'); next(); });
   })();
 }
 function deliver(files){
